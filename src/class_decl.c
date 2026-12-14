@@ -18826,8 +18826,8 @@ prototype instantiation context.
         var->is_initonly ||
 #endif /* MICROSOFT_EXTENSIONS_ALLOWED */
         ((nonreal_context || is_template) &&
-         is_template_param_type(var->is_constexpr ? skip_array_types(type)
-                                                  : type))) {
+         has_dependent_type_kind(var->is_constexpr ? skip_array_types(type)
+                                                   : type))) {
     result = TRUE;
   }  /* if */
   return result;
@@ -19311,6 +19311,7 @@ template declaration and is NULL otherwise.
               (curr_token == tok_assign &&
                next_token() == tok_removed_expr))) {
     /* The initializer was extracted for "on-demand" instantiation. */
+    a_source_position init_pos = pos_curr_token;
     initializer_delayed = TRUE;
     decl_state->has_initializer = TRUE;
     var->has_explicit_initializer = TRUE;
@@ -19320,7 +19321,21 @@ template declaration and is NULL otherwise.
     if (curr_token == tok_assign) {
       (void)get_token();
     }  /* if */
-    if (!decl_info->is_member_template) {
+    /* GCC emulation also defers initializers of ordinary static const
+       members, bypassing the type check above.  Check the substituted type
+       here without instantiating the initializer. */
+    if (gpp_mode && !clang_mode && !decl_info->is_member_template &&
+        !var->is_inline && !var->is_constexpr &&
+        !is_valid_static_member_constant_type(
+                                      member_type, var,
+                                      is_const_qualified_type(member_type),
+                                      /*is_template=*/FALSE,
+                                      class_state->is_nonreal_instantiation)) {
+      member_type = report_invalid_member_constant(decl_state, member_type,
+                                                   &init_pos);
+      var->init_kind = initk_static;
+      var->initializer.constant = alloc_error_constant();
+    } else if (!decl_info->is_member_template) {
       a_static_data_member_supplement_ptr sdmsp;
       /* Retrieve the initializer tokens from the prototype instantiation. */
       find_inclass_sdm_initializer_for_instance(
@@ -20827,7 +20842,7 @@ be updated on return.  Any diagnostics are issued at the given position.
      in the Common Extensions appendix).  pcc and C++ (ARM 9.6) allow any
      integral or enum type. */
   bit_field_type = skip_typerefs(base_type);
-  if (is_template_param_type(bit_field_type)) {
+  if (has_dependent_type_kind(bit_field_type)) {
     templated_type = TRUE;
   } else if (!is_integral_or_enum_type(bit_field_type)) {
     /* Diagnostic has already been issued. */
@@ -21339,7 +21354,7 @@ declarations.
     /* Bit-field declaration -- be sure the type is okay. */
     if (!is_integral_or_enum_type(ufield_type)) {
       /* Error, not an integral or enum type. */
-      if (is_template_param_type(ufield_type)) {
+      if (has_dependent_type_kind(ufield_type)) {
         /* We're in a prototype instantiation -- don't issue an error. */
       } else {
         /* Invalid type. */

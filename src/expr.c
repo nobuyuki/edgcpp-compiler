@@ -57216,6 +57216,14 @@ standard form).  Assumes copy-initialization ("="-form).
           (dip->kind == (a_dynamic_init_kind)dik_expression ||
            dip->kind == (a_dynamic_init_kind)dik_class_result_via_ctor)) {
         make_template_param_expr_constant(dip->variant.expression, constant);
+      } else if (is_template_dependent_context() &&
+                 dyn_init_is(dip, dik_constructor) &&
+                 has_dependent_type_kind(dps->type)) {
+        an_expr_node_ptr  expr = alloc_temp_init_node(
+                                                   skip_typerefs(dps->type),
+                                                   dip, /*is_lvalue=*/FALSE,
+                                                   /*is_explicit_cast=*/FALSE);
+        make_template_param_expr_constant(expr, constant);
       } else {
         a_diag_list     diag_list;
         clear_diag_list(&diag_list);
