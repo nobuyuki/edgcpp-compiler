@@ -1,0 +1,13 @@
+[GH #738]
+Diagnose deduction guides that differ only in their return types
+
+Two deduction guides for the same class template that have equivalent
+parameter-declaration-clauses ([temp.deduct.guide]) are ill-formed, but
+the front end only diagnosed such a redeclaration if the guides also had
+the same return type.  Now the return types of guides that are not
+templates are not compared.  (Those of deduction guide templates still are,
+since they are part of the signature of a function template.)  For example:
+
+  template<class T> struct A { A(); };
+  A() -> A<int>;
+  A() -> A<float>;  // Now an error.
