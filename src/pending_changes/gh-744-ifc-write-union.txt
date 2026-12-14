@@ -1,0 +1,11 @@
+[GH #744]
+IFC writer: Fix an assertion failure for a union type
+
+Writing an IFC module file for a module interface that uses a union type
+(e.g., as a parameter type) failed an assertion in a debug build, because
+the function that enters class types into the IFC output asserted that the
+type is a class or a struct.  It now accepts unions too.  For example:
+
+  export module m;
+  export union U { int i; float f; };
+  export int get(U u) { return u.i; }  // Assertion failure when writing m.
