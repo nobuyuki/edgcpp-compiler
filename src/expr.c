@@ -31086,6 +31086,7 @@ freed by this routine.
        (gnu_version < 30400 && !cpp11_sfinae_enabled &&
         scope_is(&scope_stack_top(), sck_func_prototype) &&
         curr_expr_kind_is(ek_template_arg))) &&
+      !is_arithmetic_or_enum_type(type_cast_to) &&
       !is_reference_type(type_cast_to)) {
     /* The GNU compiler performs limited checking for functional notation
        casts in most template-dependent contexts, even if the type cast to
