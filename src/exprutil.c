@@ -12470,6 +12470,9 @@ For vk_ext operands we additionally carry over the size_constant.
     int_kind = int_kind_for_size_and_alignment(elem_type->size,
                                                elem_type->alignment,
                                                /*is_signed=*/TRUE);
+    if (int_kind == ik_char && gnu_mode && !clang_mode) {
+      int_kind = ik_signed_char;
+    }  /* if */
     if (int_kind == ik_last) {
       pos_ty_error(ec_bad_vector_float_operand_size, &error_position,
                    operand_type);
