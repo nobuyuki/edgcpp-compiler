@@ -1862,7 +1862,10 @@ depends on the floating-point mode, *depends_on_fp_mode is returned TRUE
      is a floating-point constant. */
   *err = FALSE;
   *depends_on_fp_mode = FALSE;
-  if (old_kind != new_kind) {
+  if (old_kind != new_kind &&
+      !(kind_is_binary64(old_kind) && kind_is_binary64(new_kind)) &&
+      !((old_kind == fk_float || old_kind == fk_std_float32) &&
+        (new_kind == fk_float || new_kind == fk_std_float32))) {
     /* There is a change of size.  Fetch the old, convert, store the new. */
     temp = fetch_host_fp_value(old_kind, old_value);
     store_host_fp_value(temp, new_kind, new_value, err);
