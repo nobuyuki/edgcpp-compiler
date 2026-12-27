@@ -4115,10 +4115,25 @@ in C++.
     } else if (sp->kind == (a_statement_kind)stmk_switch) {
       /* Scan the controlling expression and check to see that it is
          integral. */
-      sp->expr = scan_integer_expression(/*is_switch_expr=*/TRUE, cache);
+      {
+        /* A "break" in the operand is that of an enclosing statement. */
+        a_struct_stmt_kind  saved_kind = struct_stmt_stack_top().kind;
+        struct_stmt_stack_top().kind = (a_struct_stmt_kind)ssk_if;
+        sp->expr = scan_integer_expression(/*is_switch_expr=*/TRUE, cache);
+        struct_stmt_stack_top().kind = saved_kind;
+      }
     } else {
       /* Scan the controlling expression and check to see that it is scalar. */
-      sp->expr = scan_boolean_controlling_expression(cache);
+      {
+        /* A "break" in the operand is that of an enclosing statement
+           (but of this loop with Clang). */
+        a_struct_stmt_kind  saved_kind = struct_stmt_stack_top().kind;
+        if (!clang_mode) {
+          struct_stmt_stack_top().kind = (a_struct_stmt_kind)ssk_if;
+        }  /* if */
+        sp->expr = scan_boolean_controlling_expression(cache);
+        struct_stmt_stack_top().kind = saved_kind;
+      }
     }  /* if */
   }  /* if */
   if (is_condition_decl) {
@@ -4793,7 +4808,16 @@ See also 3.6.5.2.
   (void)required_token(tok_lparen, ec_exp_lparen);
   add_stop_token(tok_rparen);
   /* Scan the controlling expression, and check to see that it is scalar. */
-  sp->expr = scan_boolean_controlling_expression((an_init_component*)NULL);
+  {
+    /* A "break" in the operand is that of an enclosing statement
+       (but of this loop with Clang). */
+    a_struct_stmt_kind  saved_kind = struct_stmt_stack_top().kind;
+    if (!clang_mode) {
+      struct_stmt_stack_top().kind = (a_struct_stmt_kind)ssk_if;
+    }  /* if */
+    sp->expr = scan_boolean_controlling_expression((an_init_component*)NULL);
+    struct_stmt_stack_top().kind = saved_kind;
+  }
   /* Check for and skip the closing parenthesis. */
   (void)required_token(tok_rparen, ec_exp_rparen);
   remove_stop_token(tok_rparen);
@@ -5649,7 +5673,13 @@ The affinity can be an expression or the keyword "continue".
        (Note: find_for_loop_separator uses the grammar disambiguation code,
        which currently cannot be used in C mode.) */
     add_stop_token(tok_semicolon);
-    for_init_statement(&iterator_pointers_block);
+    {
+      /* A "break" in the operand is that of an enclosing statement. */
+      a_struct_stmt_kind  saved_kind = struct_stmt_stack_top().kind;
+      struct_stmt_stack_top().kind = (a_struct_stmt_kind)ssk_if;
+      for_init_statement(&iterator_pointers_block);
+      struct_stmt_stack_top().kind = saved_kind;
+    }
     remove_stop_token(tok_semicolon);
   }  /* if */
   if (!C_mode() && find_for_loop_separator() == tok_colon) {
@@ -5773,12 +5803,21 @@ The affinity can be an expression or the keyword "continue".
          be set within the body of the loop. */
       saved_flag = suppress_used_before_set_warnings;
       suppress_used_before_set_warnings = TRUE;
-      sp->variant.for_loop.extra_info->increment =
-                        scan_void_expression(/*repeated_in_loop=*/TRUE,
-                                             /*marked_as_gnu_extension=*/FALSE,
-                                             /*is_statement_expr=*/FALSE,
-                                             (a_dynamic_init_ptr*)NULL,
-                                             (an_init_component*)NULL);
+      {
+        /* A "break" in the operand is that of an enclosing statement
+           (but of this loop with Clang). */
+        a_struct_stmt_kind  saved_kind = struct_stmt_stack_top().kind;
+        if (!clang_mode) {
+          struct_stmt_stack_top().kind = (a_struct_stmt_kind)ssk_if;
+        }  /* if */
+        sp->variant.for_loop.extra_info->increment =
+                          scan_void_expression(/*repeated_in_loop=*/TRUE,
+                                               /*marked_as_gnu_extension=*/FALSE,
+                                               /*is_statement_expr=*/FALSE,
+                                               (a_dynamic_init_ptr*)NULL,
+                                               (an_init_component*)NULL);
+        struct_stmt_stack_top().kind = saved_kind;
+      }
       /* Restore the global variable. */
       suppress_used_before_set_warnings = saved_flag;
       curr_reachability = saved_reachability;
