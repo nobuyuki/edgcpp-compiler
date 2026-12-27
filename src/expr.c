@@ -28258,6 +28258,10 @@ indicates which.
       }  /* if */
       /* Get the source type after the transformations. */
       adj_source_type = source_type = operand->type;
+      if (is_template_dependent_context() &&
+          is_any_reference_type(source_type)) {
+        adj_source_type = source_type = type_pointed_to(source_type);
+      }  /* if */
       adj_type_cast_to = type_cast_to;
       if (cast_to_reference && !err) {
         /* Determine the types to be used for checking a reference cast
@@ -28956,6 +28960,10 @@ if it's not valid).
     }  /* if */
     /* Get the source type after the transformations. */
     adj_source_type = source_type = operand->type;
+    if (is_template_dependent_context() &&
+        is_any_reference_type(source_type)) {
+      adj_source_type = source_type = type_pointed_to(source_type);
+    }  /* if */
     adj_type_cast_to = type_cast_to;
     if (cast_to_reference && !err) {
       /* Determine the types to be used for checking a reference cast
