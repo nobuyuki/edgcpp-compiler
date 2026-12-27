@@ -31155,6 +31155,12 @@ freed by this routine.
        in template arguments for early GNU modes (which don't perform C++11
        rescanning anyway): They appear to be mangled as dependent casts. */
     force_dependent = TRUE;
+  } else if (gpp_mode && !clang_mode && scanning_source &&
+             parenthesized && !could_be_dependent &&
+             is_void_type(type_cast_to) &&
+             curr_token != tok_rparen &&
+             is_template_dependent_context()) {
+    force_dependent = TRUE;
   }  /* if */
   if (ctor_case && !force_dependent && !could_be_dependent) {
     /* Converting to a class type.  The contents of the parentheses are
