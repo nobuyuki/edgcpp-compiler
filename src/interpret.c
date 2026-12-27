@@ -8376,7 +8376,6 @@ skip_typerefs(expr->type).
   a_storage_stack_state  saved_stack_for_full_expr;
   an_expr_node_ptr       expr_to_evaluate;
 
-  save_storage_stack((ips), saved_stack_for_full_expr);
   if (has_cond_var) {
     a_condition_supplement_ptr  csp = expr->variant.condition;
     a_dynamic_init_ptr          cond_var_init = csp->dynamic_init;
@@ -8437,6 +8436,7 @@ skip_typerefs(expr->type).
     result = TRUE;
     expr_to_evaluate = expr;
   }  /* if */
+  save_storage_stack((ips), saved_stack_for_full_expr);
   if (result) {
     if (do_constexpr_expression(ips, expr_to_evaluate, value, value)) {
       release_address_structures(expr, expr_type, value);
@@ -8447,6 +8447,20 @@ skip_typerefs(expr->type).
   }  /* if */
   return result;
 }  /* do_constexpr_condition */
+
+
+static void end_condition(an_interpreter_state  *ips,
+                                 a_boolean             *p_result)
+/*
+Destroy the variables declared in a condition, before the next
+iteration or the end of the statement.
+*/
+{
+  if (*p_result && ips->storage_stack.destructions != NULL) {
+    *p_result = perform_destructions(ips);
+    ips->storage_stack.destructions = NULL;
+  }  /* if */
+}  /* end_condition */
 
 
 static void do_constexpr_condition_cleanup(an_interpreter_state   *ips,
@@ -8775,7 +8789,8 @@ initialization and execute the increment before the main iteration.
         }  /* if */
       }   /* if */
       if (has_cond_var) {
-        do_constexpr_condition_cleanup(ips, expr);
+        end_condition(ips, &result);
+do_constexpr_condition_cleanup(ips, expr);
       }  /* if */
     } while (result && bool_val);
 unmap_storage:
@@ -8891,17 +8906,20 @@ Interpret the given range-based for-statement.
         get_int_val_from(expr_value, tp, bool_val, ovfl);
         if (!ovfl && bool_val) {
           /* Initialize the iterator variable: */
-          a_constexpr_address  var_addr;
-          set_active_address(ips, &var_addr, var_storage[0], var_storage[0]);
+          a_constexpr_destruction  *outer_destructions =
+                                              ips->storage_stack.destructions;
           check_assertion(dip != NULL);
-          if (!do_constexpr_dynamic_init(ips, dip, &stmt->position,
-                                         var_addr)) {
+          ips->storage_stack.destructions = NULL;
+          if (!do_constexpr_init_variable(ips, vp[0], var_storage[0],
+                                          &stmt->position)) {
             do_constexpr_fail(result);
             break;
           }  /* if */
           /* Execute the dependent statement. */
           result = do_constexpr_statement(
                            ips, stmt->variant.range_based_for_loop.statement);
+          end_condition(ips, &result);
+          ips->storage_stack.destructions = outer_destructions;
           if (result) {
             /* Execution of the dependent statement succeeded, so evaluate
                the increment expression (if any) unless we hit a branching
@@ -9149,7 +9167,8 @@ successfully interpreted, FALSE otherwise.
   }  /* for */
 done_with_switch:
   if (has_cond_var) {
-    do_constexpr_condition_cleanup(ips, expr);
+    end_condition(ips, &result);
+do_constexpr_condition_cleanup(ips, expr);
     do_constexpr_condition_dealloc(ips, expr, &saved_stack, &result);
   }  /* if */
   return result;
@@ -9689,7 +9708,8 @@ resume:
     case stmk_if_consteval:
     case stmk_if_not_consteval:
       if (sw->has_cond_var) {
-        do_constexpr_condition_cleanup(ips, expr);
+        end_condition(ips, &result);
+do_constexpr_condition_cleanup(ips, expr);
         do_constexpr_condition_dealloc(ips, expr, &sw->saved_stack, &result);
       } else if (sw->restore_consteval) {
         ips->allow_consteval_routine_node = sw->saved_consteval;
@@ -9716,7 +9736,8 @@ resume:
           }  /* if */
         }  /* if */
         if (sw->has_cond_var) {
-          do_constexpr_condition_cleanup(ips, expr);
+          end_condition(ips, &result);
+do_constexpr_condition_cleanup(ips, expr);
         }  /* if */
         if (!result) goto while_cleanup;
         item->phase = iwp_1st_resume;
@@ -9743,7 +9764,8 @@ resume:
           }  /* if */
         }  /* if */
         if (sw->has_cond_var) {
-          do_constexpr_condition_cleanup(ips, expr);
+          end_condition(ips, &result);
+do_constexpr_condition_cleanup(ips, expr);
         }  /* if */
       }  /* if */
 while_cleanup:
