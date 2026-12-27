@@ -48994,7 +48994,8 @@ suspend point.
   /* Save off the original operand expression before applying
      transformations. */
   node->variant.await_info.operand =
-                copy_expr_tree(make_node_from_operand(operand), CE_NO_OPTIONS);
+                copy_expr_tree(make_node_from_operand(operand),
+                               CE_COPY_NOT_EVALUATED);
   /* Call p.await_transform, if it exists. */
   if (!for_yield && !generated_suspend_point &&
       look_up_named_member_function(cdp->promise->type, "await_transform",
