@@ -27047,7 +27047,11 @@ Set tblock->result to TRUE if so.
           /* A null routine means a dependent call, so assume the selected
              constructor might throw. */
           if (rout == NULL ||
-              !is_non_throwing_routine(rout)) might_throw = TRUE;
+              (!is_non_throwing_routine(rout) &&
+               !(rout->source_corresp.is_class_member &&
+                 is_std_initializer_list_type(parent_class_of(rout))))) {
+            might_throw = TRUE;
+          }  /* if */
         }
         break;
       case dik_constant:
