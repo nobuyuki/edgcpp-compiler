@@ -8423,6 +8423,21 @@ check_typerefs:
                         : ((equiv_nesting_depths(depth1, depth2) ||
                             (flags & ITF_IGNORE_NESTING_DEPTH) != 0)));
                 if (identical &&
+                    depth1 == CLASS_TEMPLATE_PLACEHOLDER_NESTING_DEPTH &&
+                    depth2 == CLASS_TEMPLATE_PLACEHOLDER_NESTING_DEPTH) {
+                  a_symbol_ptr s1 = tptsp_1->constraint.class_template_symbol;
+                  a_symbol_ptr s2 = tptsp_2->constraint.class_template_symbol;
+                  identical = s1 == s2 || s1 == NULL || s2 == NULL ||
+                              !is_template_symbol(s1) ||
+                              !is_template_symbol(s2) ||
+                              equiv_templates(
+                                    prototype_template_of(s1)->variant.
+                                         template_info->il_template_entry,
+                                    prototype_template_of(s2)->variant.
+                                         template_info->il_template_entry,
+                                    ET_NO_OPTIONS);
+                }  /* if */
+                if (identical &&
                     depth1 != CLASS_TEMPLATE_PLACEHOLDER_NESTING_DEPTH &&
                     depth2 != CLASS_TEMPLATE_PLACEHOLDER_NESTING_DEPTH &&
                     (flags & ITF_PLACEHOLDER_CONSTRAINT_MATCH_REQUIRED) != 0) {
