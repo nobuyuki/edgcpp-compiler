@@ -4317,7 +4317,8 @@ default mode (e.g., exception handling).
     if (!option_kind_used[(int)optk_digit_separators]) {
       digit_separators_enabled = TRUE;
     }  /* if */
-    if (rvalue_references_enabled && !gpp_mode && !clang_mode) {
+    if (rvalue_references_enabled && !clang_mode &&
+        (!gpp_mode || gnu_version >= 110000)) {
       selection_from_prvalue_is_xvalue = TRUE;
     }  /* if */
     relaxed_constexpr_enabled = TRUE;
