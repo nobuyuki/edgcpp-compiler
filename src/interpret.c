@@ -25371,7 +25371,7 @@ a diagnostic.
         if (fp_compare(tp->variant.float_kind,
                        fp_value(value),
                        &zero_flt[(int)tp->variant.float_kind],
-                       &unord) == 0) {
+                       &unord) == 0 && !unord) {
           *p_cond = FALSE;
         } else {
           *p_cond = TRUE;
@@ -25384,11 +25384,11 @@ a diagnostic.
         if (fp_compare(tp->variant.float_kind,
                        &cx_value(value)->real,
                        &zero_flt[(int)tp->variant.float_kind],
-                       &unord) == 0 &&
+                       &unord) == 0 && !unord &&
             fp_compare(tp->variant.float_kind,
                        &cx_value(value)->imag,
                        &zero_flt[(int)tp->variant.float_kind],
-                       &unord) == 0) {
+                       &unord) == 0 && !unord) {
           *p_cond = FALSE;
         } else {
           *p_cond = TRUE;
