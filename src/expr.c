@@ -49088,7 +49088,24 @@ suspend point.
     make_error_operand(operand);
     goto done;
   }  /* if */
-  node->type = resume_call.type;
+  /* The reference a call of await_resume gives, or the call
+     that makes a class object, and what designates the object. */
+  an_expr_node_ptr ref_node, ref_resume;
+  ref_node = ref_resume = NULL;
+  if (!generated_suspend_point && is_expression_operand(&resume_call)) {
+    an_expr_node_ptr rn = resume_call.variant.expression;
+    if (is_operation_node(rn) && node_operator_is(rn, eok_ref_indirect) &&
+        is_any_reference_type(rn->variant.operation.operands->type)) {
+      ref_node = rn;
+      ref_resume = rn->variant.operation.operands;
+    } else if (rn->kind == (an_expr_node_kind)enk_temp_init &&
+               dyn_init_is(rn->variant.init.dynamic_init,
+                           dik_class_result_via_ctor)) {
+      ref_node = rn;
+      ref_resume = rn->variant.init.dynamic_init->variant.expression;
+    }  /* if */
+  }  /* if */
+  node->type = ref_node != NULL ? ref_resume->type : resume_call.type;
   node->variant.await_info.ready_resume_suspend =
                                           make_node_from_operand(&ready_call);
   if (initial_suspend_point) {
@@ -49103,13 +49120,23 @@ suspend point.
     node->variant.await_info.ready_resume_suspend->next =
                            make_operator_node((an_expr_operator_kind)eok_comma,
                                               resume_expr->type, assign_expr);
+  } else if (ref_node != NULL) {
+    node->variant.await_info.ready_resume_suspend->next = ref_resume;
   } else {
     node->variant.await_info.ready_resume_suspend->next =
                                          make_node_from_operand(&resume_call);
   }  /* if */
   node->variant.await_info.ready_resume_suspend->next->next =
                                         make_node_from_operand(&suspend_call);
-  make_expression_operand(node, operand);
+  if (ref_node != NULL) {
+    if (is_operation_node(ref_node)) {
+      ref_node->variant.operation.operands = node;
+    } else {
+      ref_node->variant.init.dynamic_init->variant.expression = node;
+    }  /* if */
+    node = ref_node;
+  }  /* if */
+  make_lvalue_or_rvalue_expression_operand(node, operand);
 done:;
 }  /* add_await_to_operand */
 
@@ -53083,7 +53110,7 @@ rcblock parameter for this function).
   }  /* if */
   node = make_coroutine_result_expression(yield_opnd, /*is_yield=*/TRUE,
                                           (a_statement_ptr)NULL);
-  make_expression_operand(node, result);
+  make_lvalue_or_rvalue_expression_operand(node, result);
   if (is_error_operand(result)) {
     /* Don't take actions that are likely to trigger unhelpful additional
        diagnostics. */

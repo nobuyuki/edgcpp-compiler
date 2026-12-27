@@ -10591,8 +10591,19 @@ do_assignment:;
       } else {
         /* The address of the temporary being initialized is added as an
            implicit argument of the call. */
-        lower_call(dip->variant.expression, ipdp, (a_statement_ptr)NULL,
-                   (a_boolean *)NULL);
+        an_expr_node_ptr made = dip->variant.expression;
+        if (made->kind == (an_expr_node_kind)enk_await ||
+            made->kind == (an_expr_node_kind)enk_yield) {
+          an_expr_node_ptr ready = made->variant.await_info.ready_resume_suspend;
+          lower_expr(made->variant.await_info.operand);
+          lower_expr(ready);
+          lower_call(ready->next, ipdp, (a_statement_ptr)NULL,
+                     (a_boolean *)NULL);
+          lower_expr(ready->next->next);
+          made->type = void_type();
+        } else {
+          lower_call(made, ipdp, (a_statement_ptr)NULL, (a_boolean *)NULL);
+        }  /* if */
       }  /* if */
       (void)insert_expr_statement_set_pos(dip->variant.expression,
                                           eff_insert_location);
