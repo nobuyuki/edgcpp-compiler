@@ -3619,6 +3619,7 @@ when the declaration is a friend declaration within a class.
     a_symbol_ptr  fund_other_decl = fundamental_symbol_of(other_decl);
     a_boolean     from_inline_namespace;
     from_inline_namespace = !other_decl->ambiguous &&
+                            !is_tag_symbol(fund_other_decl) &&
                             is_symbol_from_inline_namespace(fund_other_decl);
     kind = other_decl->kind;
     decls_at_same_scope = (other_decl->decl_scope ==
