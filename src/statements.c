@@ -5847,6 +5847,13 @@ The affinity can be an expression or the keyword "continue".
          // Cleanup of d0 happens here.
        }
   */
+  if (is_range_based_for) {  /* This was done after the label. */
+    /* End the control flow block. */
+    add_to_control_flow_descr_list(
+       alloc_control_flow_descr((a_control_flow_descr_kind)cfdk_end_of_block));
+    /* Pop the scope of the variable. */
+    finish_block_scope_for_enhanced_for();
+  }  /* if */
   { a_struct_stmt_stack_entry_ptr  sssep = &struct_stmt_stack_top();
     break_label = sssep->break_label;
     if (break_label != NULL) {
@@ -5857,11 +5864,7 @@ The affinity can be an expression or the keyword "continue".
     }  /* if */
   }
   if (is_range_based_for) {
-    /* End the control flow block. */
-    add_to_control_flow_descr_list(
-       alloc_control_flow_descr((a_control_flow_descr_kind)cfdk_end_of_block));
-    /* Pop the scopes that have been pushed. */
-    finish_block_scope_for_enhanced_for();
+    /* Pop the other scope that has been pushed. */
     finish_block_scope_for_enhanced_for();
   } else {
     /* If the for-loop supplement contains a non-NULL scope pointer, it means
