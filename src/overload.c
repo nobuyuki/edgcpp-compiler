@@ -14827,7 +14827,12 @@ next parameter.
       do_default_promotion = FALSE;
     } else {
       /* No more parameters on the list. */
-      if (!arg_block->has_ellipsis) {
+      if (!arg_block->has_ellipsis && gpp_mode &&
+          is_template_dependent_context() &&
+          arg_list_is_type_dependent(arg_list_elem)) {
+        arg_block->pack_encountered = TRUE;
+        do_default_promotion = FALSE;
+      } else if (!arg_block->has_ellipsis) {
         /* No ellipsis, so error: extra actual argument. */
 #if MICROSOFT_EXTENSIONS_ALLOWED
         if (microsoft_mode && C_mode()) {
