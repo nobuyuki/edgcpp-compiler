@@ -5482,7 +5482,8 @@ for information about the parameters.
                               instance_sym, assoc_type, assoc_routine,
                               options);
   }  /* if */
-  if (decl_info != NULL && decl_info->variable_instance_sym != NULL) {
+  if (decl_info != NULL && decl_info->variable_instance_sym != NULL &&
+      !scope_is(scope, sck_block)) {  /* Once, at the function */
     /* Restore the enclosing variable template instantiation after the
        class/namespace context has been reactivated. */
     reactivate_variable_context(decl_info->enclosing_template_decl,
@@ -6258,7 +6259,13 @@ class to be defined.
   }  /* if */
   if (!use_existing_context) {
     a_template_decl_info_ptr  enclosing_variable_tdip = NULL;
-    if (decl_info->variable_instance_sym != NULL) {
+    a_boolean variable_around_body =
+                  decl_info->variable_instance_sym != NULL &&
+                  context_scope != NULL &&
+                  is_local_scope_kind(context_scope->kind);
+    if (variable_around_body) {
+      enclosing_tdip = decl_info;
+    } else if (decl_info->variable_instance_sym != NULL) {
       /* If the context includes a variable template instantiation, the
          enclosing template declaration information is that of the variable
          template instantiation. */
@@ -6293,7 +6300,8 @@ class to be defined.
        of the template being instantiated.  Save this value before it
        is potentially modified below. */
     new_innermost_namespace_scope = definition_depth;
-    if (decl_info->variable_instance_sym != NULL) {
+    if (decl_info->variable_instance_sym != NULL &&
+        !variable_around_body) {
       a_template_symbol_supplement_ptr  tssp =
                                   template_supplement_for_symbol(template_sym);
       /* The context includes a variable template instantiation.  Reactivate
