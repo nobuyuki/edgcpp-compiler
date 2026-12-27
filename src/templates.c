@@ -7410,6 +7410,8 @@ cases).
       expect_error();
     } else {
       rout_ptr->is_defaulted = TRUE;
+      rout_ptr->defined_outside_of_parent =
+                  tssp->variant.function.routine->defined_outside_of_parent;
       force_definition_of_compiler_generated_routine(rout_ptr);
     }  /* if */
     goto done;
@@ -23094,7 +23096,8 @@ found_sym:
     rp->assoc_template = proto_rp->assoc_template;
     rp->trailing_requires_clause = proto_rp->trailing_requires_clause;
     if (proto_rp->is_deleted) rp->is_deleted = TRUE;
-    if (proto_rp->is_defaulted) rp->is_defaulted = TRUE;
+    if (proto_rp->is_defaulted &&
+        !proto_rp->defined_outside_of_parent) rp->is_defaulted = TRUE;
     check_for_function_template_default_args(
                                            tssp->variant.function.routine,
                                            rp,
