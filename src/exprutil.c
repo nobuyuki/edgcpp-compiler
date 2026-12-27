@@ -11574,12 +11574,14 @@ C mode.
         expr_pos_warning(ec_non_pod_passed_to_ellipsis,
                          &argument_operand->position);
       }  /* if */
-#if USE_CCTOR_TO_PASS_CLASS_TO_ELLIPSIS
+#if TRUE
       /* If configured that way, call the copy constructor for a class object,
          and pass the address of the temporary into which the copy was placed.
          This falls under undefined behavior.  The Sun CC compiler uses the
          copy constructor in this case.  Note that if the class does
          not have a copy constructor this does the right thing anyway. */
+      if (is_ellipsis && gpp_mode && curr_expr_is_evaluated() &&
+          is_nonPOD_or_has_nontrivial_copy_semantics(arg_type))
       prep_arg_passed_via_copy_constructor(argument_operand, orig_arg_type,
                                            (a_conv_descr *)NULL,
                                            ec_no_suitable_copy_constructor);
