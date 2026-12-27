@@ -8388,9 +8388,14 @@ skip_typerefs(expr->type).
         for (; p != NULL; p = p->next) {
           if (p->entity.kind == iek_variable) {
             a_variable_ptr  vp = (a_variable_ptr)p->entity.ptr;
+            if (vp->init_kind == (an_init_kind)initk_none ||
+                vp->init_kind == (an_init_kind)initk_static) {
+              continue;  /* As for a declaration statement */
+            }  /* if */
             if (!do_constexpr_init_variable(
                                          ips, vp, (a_byte*)NULL,
                                          &vp->source_corresp.decl_position)) {
+              do_constexpr_fail(result);
               break;
             }  /* if */
             if (vp->is_struct_binding_container) {
