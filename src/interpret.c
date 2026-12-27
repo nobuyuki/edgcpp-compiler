@@ -5037,6 +5037,97 @@ This is used to compare pointer values (null pointer values in particular).
 }  /* normalize_runtime_address_if_possible */
 
 
+static a_boolean target_offset(an_interpreter_state  *ips,
+                                      a_constexpr_address   *cap,
+                                      a_targ_size_t         *p_offset)
+/*
+Get the offset, in the complete object as the target lays it out, of
+what cap (an address into interpreter storage) points to.  The interpreter has
+a layout of its own, in which the addresses of an object and of its first
+member, or of two members of a union, differ though they are the same address
+for the program.  Return FALSE if the offset is not known.
+*/
+{
+  a_byte         *parent = cap->complete_object;
+  a_type_ptr     type;
+  a_targ_size_t  offset = 0;
+  a_boolean      check_dyn_alloc = TRUE;
+
+  if (parent == NULL || cap->address == NULL || cannot_dereference(cap)) return FALSE;
+  type = complete_object_type(parent);
+  for (;;) {
+    a_type_ptr  etp = NULL;
+    type = skip_typerefs(type);
+    if (type_is(type, tk_array)) {
+      etp = skip_typerefs(type->variant.array.element_type);
+    } else if (check_dyn_alloc && complete_obj_flag(parent, COMPLETE_OBJ_DYN_ALLOC)) {
+      /* (The type recorded is that of the elements.) */
+      etp = type;
+    }  /* if */
+    check_dyn_alloc = FALSE;
+    if (etp != NULL) {
+      a_boolean     okay = TRUE;
+      a_byte_count  size = value_bytes_for_type(ips, etp, &okay), index;
+      if (!okay || size == 0) return FALSE;
+      index = ((a_byte_count)(cap->address - parent)) / size;
+      offset += (a_targ_size_t)index * etp->size;
+      parent += index * size;
+      type = etp;
+    } else if (cap->address == parent) {
+      break;
+    } else if (is_immediate_class_type(type)) {
+      a_field_ptr       fp = NULL;
+      a_base_class_ptr  bcp = NULL;
+      a_byte_count      sub_offset;
+      if (type_is(type, tk_union)) {
+        a_variant_path_entry_ptr  vpep = NULL;
+        if (is_variant_path(cap)) vpep = cap->variant.variant_path->next;
+        while (vpep != NULL &&
+               (vpep->field == NULL || parent_class_of(vpep->field) != type)) {
+          vpep = vpep->next;
+        }  /* while */
+        if (vpep == NULL) return FALSE;
+        fp = vpep->field;
+      } else {
+        find_subobject_for_interpreter_address(ips, cap, parent, type, &fp, &bcp);
+      }  /* if */
+      if (bcp != NULL) {
+        if (bcp->is_virtual) return FALSE;
+        get_mapped_byte_count(&persistent_map, bcp, sub_offset);
+      } else if (fp != NULL && !fp->is_bit_field) {
+        get_mapped_byte_count(&persistent_map, fp, sub_offset);
+      } else {
+        return FALSE;
+      }  /* if */
+      parent += sub_offset;
+      offset += bcp != NULL ? bcp->offset : fp->offset;
+      type = bcp != NULL ? bcp->type : fp->type;
+    } else {
+      return FALSE;
+    }  /* if */
+  }  /* for */
+  *p_offset = offset;
+  return TRUE;
+}  /* target_offset */
+
+
+static a_boolean same_address(an_interpreter_state  *ips,
+                                     a_constexpr_address   *cap1,
+                                     a_constexpr_address   *cap2)
+/*
+Whether two addresses into interpreter storage are the same address for
+the program.
+*/
+{
+  a_targ_size_t  offset1, offset2;
+
+  if (cap1->complete_object != cap2->complete_object) return FALSE;
+  if (cap1->address == cap2->address) return TRUE;
+  return target_offset(ips, cap1, &offset1) &&
+         target_offset(ips, cap2, &offset2) && offset1 == offset2;
+}  /* same_address */
+
+
 static a_boolean eq_constexpr_addresses(a_constexpr_address  *cap1,
                                         a_constexpr_address  *cap2)
 /*
@@ -29593,8 +29684,7 @@ the value representation of the integer value.
                     *(an_integer_value *)result_storage = zero_int;
                   }  /* if */
                 } else if (!is_runtime_data_address(ptr1)) {
-                  if (ptr1->address == ptr2->address &&
-                      ptr1->complete_object == ptr2->complete_object) {
+                  if (same_address(ips, ptr1, ptr2)) {
                     *(an_integer_value *)result_storage = one_int;
                   } else if (((ptr1->address == ptr1->complete_object &&
                                ptr1->address != NULL &&
@@ -29719,8 +29809,7 @@ the value representation of the integer value.
                     *(an_integer_value *)result_storage = one_int;
                   }  /* if */
                 } else if (!is_runtime_data_address(ptr1)) {
-                  if (ptr1->address == ptr2->address &&
-                      ptr1->complete_object == ptr2->complete_object) {
+                  if (same_address(ips, ptr1, ptr2)) {
                     *(an_integer_value *)result_storage = zero_int;
                   } else if (((ptr1->address == ptr1->complete_object &&
                                ptr1->address != NULL &&
