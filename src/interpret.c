@@ -25574,6 +25574,53 @@ closure object is placed at the location indicated by dst_addr.
                   !cap->captured.variable->is_this_parameter)) {
         /* This is a capture of "this" or "*this" in a field initializer or a
            capture of an enclosing lambda's capture. */
+        if (!cap->is_indirect_init_capture &&
+            cap->captured.variable != NULL) {
+          a_variable_ptr  evp = cap->captured.variable;
+          a_byte          *encl_bytes;
+          a_constant_ptr  encl_con = NULL;
+          get_stack_bytes(ips, &ips->curr_call_frame, encl_bytes);
+          if (encl_bytes == NULL && !is_any_reference_type(evp->type) &&
+              !is_volatile_qualified_type(evp->type)) {
+            encl_con = var_constant_value(evp);
+          }  /* if */
+          if (encl_con != NULL) {
+            if (cap->capture_by_reference) {
+              a_constant_ptr       addr_con = local_constant();
+              a_constexpr_address  sub_addr = dst_addr;
+              a_boolean            saved_flag;
+              clear_constant(addr_con, (a_constant_repr_kind)ck_address);
+              addr_con->next = ips->constants;
+              ips->constants = addr_con;
+              addr_con->variant.address.kind = abk_variable;
+              addr_con->variant.address.variant.variable = evp;
+              addr_con->type = make_reference_type(evp->type);
+              sub_addr.address = sub_bytes;
+              saved_flag = ips->disallow_mutable_field_load;
+              ips->disallow_mutable_field_load = TRUE;
+              result = extract_value_from_constant(ips, addr_con, sub_addr);
+              ips->disallow_mutable_field_load = saved_flag;
+            } else {
+              a_constexpr_address  sub_addr = dst_addr;
+              sub_addr.address = sub_bytes;
+              result = extract_value_from_constant(ips, encl_con, sub_addr);
+            }  /* if */
+            if (result) {
+              mark_subobject_initialized(sub_bytes, complete_object);
+              mark_complete_class_object_if_needed(ftp, sub_bytes);
+            }  /* if */
+            continue;
+          }  /* if */
+          if (encl_bytes == NULL && is_immediate_class_type(ftp) &&
+              ftp->variant.class_struct_union.is_empty_class &&
+              constant_is(field_con, ck_dynamic_init) &&
+              dyn_init_is(field_con->variant.dynamic_init.ptr,
+                          dik_bitwise_copy)) {
+            init_subobject_to_zero(ips, sub_bytes, ftp, complete_object);
+            mark_subobject_initialized(sub_bytes, complete_object);
+            continue;
+          }  /* if */
+        }  /* if */
         check_assertion(constant_is(field_con, ck_dynamic_init));
         sub_dip = field_con->variant.dynamic_init.ptr;
         if (dyn_init_is(sub_dip, dik_bitwise_copy) &&
@@ -25655,6 +25702,13 @@ closure object is placed at the location indicated by dst_addr.
               result = extract_value_from_constant(ips, var_con, var_cap);
             }  /* if */
           } else {
+            if (!ref_case && is_immediate_class_type(uvtp) &&
+                uvtp->variant.class_struct_union.is_empty_class &&
+                dyn_init_is(sub_dip, dik_bitwise_copy)) {
+              init_subobject_to_zero(ips, sub_bytes, ftp, complete_object);
+              mark_subobject_initialized(sub_bytes, complete_object);
+              continue;
+            }  /* if */
             /* The variable does not have a constant value. Report the
                appropriate error. */
             if (vp->is_this_parameter) {
