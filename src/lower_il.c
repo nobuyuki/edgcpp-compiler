@@ -12056,8 +12056,11 @@ a temporary will be used, and the code will be something like
      type. */
   operation_type = compound_assignment_operation_type(expr);
   if (strict_cpp17_eval_order &&
-      expr->variant.operation.eval_right_to_left &&
-      (expr1_could_affect_expr2(op1, op2) ||
+      (expr->variant.operation.eval_right_to_left ||
+       is_bool_type(op1->type)) &&
+      ((is_bool_type(op1->type) &&
+        node_has_side_effects(op2, (a_boolean *)NULL)) ||
+       expr1_could_affect_expr2(op1, op2) ||
        expr1_could_affect_expr2(op2, op1))) {
     /* If strict order of expression evaluation is in effect, this assignment
        must evaluate op2 before op1.  Execute op2 first and assign its value
