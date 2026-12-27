@@ -7752,7 +7752,7 @@ current scope.
             encl->template_decl_info->decl_seq < decl_seq_number) {
           decl_seq_number = encl->template_decl_info->decl_seq;
         }  /* if */
-        break;
+        if (!encl->is_generic_lambda) break;
       }  /* if */
       encl = previous_scope_of(encl);
     }  /* while */
