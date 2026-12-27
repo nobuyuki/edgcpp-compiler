@@ -14562,6 +14562,13 @@ argument deduction purposes.
       type = type_pointed_to(type);
       templ_type = type_pointed_to(templ_type);
     } else {
+      if (!matches_template_type(
+              type->variant.ptr_to_member.class_of_which_a_member,
+              templ_type->variant.ptr_to_member.class_of_which_a_member,
+              templ_arg_list, templ_param_list,
+              flags & (MTT_IS_PACK | MTT_NO_PACK_DEDUCTION))) {
+        return FALSE;
+      }  /* if */
       type = pm_member_type(type);
       templ_type = pm_member_type(templ_type);
     }  /* if */
