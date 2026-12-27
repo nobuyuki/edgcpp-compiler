@@ -8138,6 +8138,10 @@ expr_statement:
       }  /* if */
       break;
   }  /* switch */
+  if (struct_stmt_stack_top().p_start_pos == &start_pos) {
+    /* No statement was added (e.g., for a misplaced "break"). */
+    struct_stmt_stack_top().p_start_pos = NULL;
+  }  /* if */
   if (current_rp != NULL && current_rp->is_constexpr &&
       !can_appear_in_constexpr_body) {
     if (current_rp->is_declared_constexpr || current_rp->is_consteval) {
