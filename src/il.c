@@ -19505,6 +19505,8 @@ to TRUE.  *source_pos gives the source position for errors.
       /* The operand of "&" can have any type. */
     } else if (op == (an_expr_operator_kind)eok_cast &&
                (is_pointer_or_handle_type(type_1) ||
+                (is_class_struct_union_type(type_1) &&
+                 *operand_1 == NULL) ||
                 is_ptr_to_member_type(type_1))) {
       /* The operand of cast can have a pointer, handle, or pointer-to-member
          type. */
@@ -21254,7 +21256,33 @@ options is a set of substitution options.
               a_boolean  is_template_arg, is_reinterpret_cast;
               is_template_arg = (options & CTWS_NONTYPE_TEMPLATE_ARG) != 0;
               if (is_template_arg) options &= ~CTWS_NONTYPE_TEMPLATE_ARG;
-              if (!substituted_cast_is_valid(constant_1, operation_type,
+              if (is_implicit_cast &&
+                  is_class_struct_union_type(constant_1->type) &&
+                  identical_types_ignoring_qualifiers(constant_1->type,
+                                                      operation_type)) {
+                copy_constant(constant_1, constant);
+                *alloc_con = NULL;
+              } else if (is_implicit_cast &&
+                  is_class_struct_union_type(constant_1->type) &&
+                  !constant_is(constant_1, ck_template_param) &&
+                  !is_class_struct_union_type(operation_type) &&
+                  !is_template_dependent_type(constant_1->type) &&
+                  !is_template_dependent_type(operation_type)) {
+                an_arg_operand_ptr  aop = alloc_arg_operand();
+                make_constant_operand(constant_1, &aop->operand);
+                if (nontype_template_arg_is_compatible_with_param_type(
+                                                     aop, operation_type)) {
+                  a_constant_ptr  converted = fs_constant(ck_integer);
+                  conv_nontype_template_arg_to_param_type(
+                                          aop, operation_type, converted);
+                  if (constant_is(converted, ck_error)) subst_fail(*copy_error);
+                  copy_constant(converted, constant);
+                  *alloc_con = NULL;
+                } else {
+                  subst_fail(*copy_error);
+                }  /* if */
+                free_arg_operand_list(aop);
+              } else if (!substituted_cast_is_valid(constant_1, operation_type,
                                              !is_implicit_cast,
                                              is_template_arg,
                                              &is_reinterpret_cast)) {
