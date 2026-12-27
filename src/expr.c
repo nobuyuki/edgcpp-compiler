@@ -52766,7 +52766,7 @@ make_coroutine_result_expression.)
                                   .return_value_optimization_possible = FALSE;
     scope_stack[depth_innermost_function_scope].il_scope
                                ->variant.routine.return_value_variable = NULL;
-    icp = parse_braced_init_list(/*bundle=*/FALSE);
+    icp = parse_braced_init_list(/*bundle=*/curr_routine->is_coroutine);
     /* The list initializer case doesn't normally use "result" for its
        representation (except in some error cases), but "result" is still
        used to carry position information. */
