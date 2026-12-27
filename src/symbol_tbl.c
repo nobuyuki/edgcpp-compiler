@@ -5910,8 +5910,9 @@ table.
                                                  /*create=*/TRUE);
   a_token_sequence_xref_ptr tsxp = *p_tsxp;
   if (tsxp != NULL) {
-    /* An existing entry should never be found. */
-    unexpected_condition();
+    /* The tokens of a lambda are scanned again for each
+       substitution. */
+    *(a_constexpr_if_cache_info_ptr)tsxp->entry = *cicip;
   } else {
     tsxp = alloc_token_sequence_xref();
     tsxp->token_sequence_number = start_tsn;
