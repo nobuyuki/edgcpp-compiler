@@ -7217,7 +7217,8 @@ FALSE is returned) for non-class objects.
                                   init_dip,
                                   /*record_backing_expr=*/TRUE,
                                   /*check_constexpr=*/FALSE,
-                                  /*is_constant_evaluated=*/ctor->is_consteval,
+                                  /*is_constant_evaluated=*/ctor->is_consteval ||
+                                      var_has_static_or_thread_storage_duration(var),
                                   err_pos, folded_con);
             /* Clear the variable field again.  It may get recorded later if
                needed. */
