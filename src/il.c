@@ -20977,6 +20977,9 @@ done:
 }  /* copy_template_param_lambda_expr */
 
 
+a_boolean known_args_are_dependent(a_template_arg_ptr list);  /* In templates.c. */
+
+
 an_expr_node_ptr copy_template_param_expr(
                                   an_expr_node_ptr         expr,
                                   a_template_arg_ptr       template_arg_list,
@@ -21568,7 +21571,7 @@ options is a set of substitution options.
         make_bool_constant_value(requires_value, constant);
       } else
       if ((options & CTWS_MAY_BE_RESCANNED) ||
-          template_arg_list_is_dependent(template_arg_list)) {
+          known_args_are_dependent(template_arg_list)) {
         /* Don't attempt to substitute requires-expressions with dependent
            parameter lists.  Exceptions occur when we are adjusting template
            parameter coordinates or synthesizing an alias deduction guide: In

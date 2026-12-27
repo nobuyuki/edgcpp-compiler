@@ -2128,6 +2128,27 @@ value specified by tap.
 /* Forward declarations. */
 static a_boolean template_arg_is_dependent(a_template_arg_ptr tap);
 
+/* The argument whose value is being made from the default one. */
+static a_template_arg_ptr default_arg_in_the_making = NULL;
+
+a_boolean known_args_are_dependent(a_template_arg_ptr list)
+/*
+Template_arg_list_is_dependent for a list that may be in the making:
+then only the arguments before the one being made from its default count, as a
+default argument can use no others.
+*/
+{
+  a_template_arg_ptr  tap;
+
+  if (!template_arg_list_is_dependent(list)) return FALSE;
+  if (default_arg_in_the_making == NULL) return TRUE;
+  for (tap = list; tap != NULL; tap = tap->next) {
+    if (tap == default_arg_in_the_making) return FALSE;
+    if (template_arg_is_dependent(tap)) return TRUE;
+  }  /* for */
+  return TRUE;
+}  /* known_args_are_dependent */
+
 static a_boolean potentially_equiv_template_param_lists(
 			a_template_param_ptr			old_list,
 			a_template_param_ptr			new_list);
@@ -2269,12 +2290,15 @@ template argument matching.
           a_boolean	copy_error = FALSE;
           a_ctws_state	ctws_state;
           init_ctws_state(&ctws_state);
+          a_template_arg_ptr  saved_default_arg = default_arg_in_the_making;
+          default_arg_in_the_making = tap;
           substitute_template_argument(tap, tpp, templ_arg_list,
                                        templ_param_list,
                                        templ_arg_list, templ_param_list,
                                        &template_sym->decl_position,
                                        ctws_options, /*is_generic=*/FALSE,
                                        &copy_error, &ctws_state);
+          default_arg_in_the_making = saved_default_arg;
           if (copy_error ||
               (!implicit_guide && !is_templ_templ_param_check &&
                template_arg_is_dependent(tap))) {
