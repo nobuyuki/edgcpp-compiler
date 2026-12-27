@@ -8750,6 +8750,8 @@ position.
                                     rp->is_consteval) &&
                                    !rp->is_inheriting_ctor &&
                                    !rout_is_real_template_instance(rp) &&
+                                   depth_innermost_instantiation_scope ==
+                                       NO_SCOPE_DEPTH &&
                                    !(cpp23_mode ||
                                      (gnu_version_is(any_version) &&
                                       rp->is_lambda_body));
