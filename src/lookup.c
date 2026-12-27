@@ -3782,6 +3782,19 @@ routine.
          stack entry, use that for lookup in this scope. */
       lookup_state->decl_seq = ssep->decl_seq_for_lookup;
     }  /* if */
+    if (lookup_state->check_decl_seq && is_real_instantiation_context() &&
+        scope_stack[depth_innermost_instantiation_scope].is_generic_lambda &&
+        (kind == (a_scope_kind)sck_file ||
+         kind == (a_scope_kind)sck_namespace ||
+         kind == (a_scope_kind)sck_namespace_extension ||
+         kind == (a_scope_kind)sck_namespace_reactivation)) {
+      a_decl_sequence_number  seq = get_effective_decl_seq();
+      if (seq != NO_DECL_SEQUENCE_NUMBER &&
+          (lookup_state->decl_seq == NO_DECL_SEQUENCE_NUMBER ||
+           seq < lookup_state->decl_seq)) {
+        lookup_state->decl_seq = seq;
+      }  /* if */
+    }  /* if */
     /* Inline namespaces are skipped because names declared there should be
        found via the enclosing namespace in which the members are implicitly
        visible. */
