@@ -38246,7 +38246,10 @@ P2266R3.)
 {
   a_variable  *vp;
 
-  if (opnd->is_id_expression && cpp23_mode && rvalue_references_enabled &&
+  if (opnd->is_id_expression && rvalue_references_enabled &&
+      (cpp23_mode ||
+       (!for_throw && innermost_function_scope != NULL &&
+        current_routine_entry()->is_coroutine)) &&
       (operand_is_lvalue_for_variable(opnd, &vp) ||
        operand_is_lvalue_for_rref_variable(opnd, &vp))) {
     a_boolean  vp_okay = FALSE;
