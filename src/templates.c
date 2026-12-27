@@ -28666,8 +28666,7 @@ declaration.
   /* Check for invalid nontype parameter types and adjust those types if
      needed (array and function type decay). */
   if (!check_nontype_template_param_type(&state.type,
-                                         /*from_auto=*/uses_auto != NULL &&
-                                                       *uses_auto,
+                                         /*from_auto=*/state.has_deduced_type,
                                          &state.start_pos)) {
     /* Change the parameter type to an error type.  This is done to prevent
        template parameters from having unexpected types.  (Incomplete types
