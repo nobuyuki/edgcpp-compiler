@@ -44,6 +44,23 @@ BEGIN_EDG_NAMESPACE
 
 /* Forward declarations. */
 static void fix_up_dynamic_init_dtors(void);
+
+static a_boolean extension_is_error(void)
+/*
+Whether an extension GCC only warns of is an error here, as errors are
+not reported (then it is recorded as one).
+*/
+{
+  a_boolean result = FALSE;
+
+  if (gpp_mode && !clang_mode && expr_stack != NULL &&
+      expr_stack->suppress_diagnostics) {
+    record_suppressed_error();
+    result = TRUE;
+  }  /* if */
+  return result;
+}  /* extension_is_error */
+
 static a_boolean cast_type_pre_check(
                              a_type_ptr        *p_type_cast_to,
                              a_source_position *type_position,
@@ -2655,7 +2672,7 @@ Those cases are mostly delegated to scan_function_call.
           is_void_type(type_pointed_to(ptr_op_type))) {
         /* GNU C allows a pointer to "void" to be subscripted. */
         if (!expr_stack->marked_as_gnu_extension) {
-          expr_pos_warning(ec_nonobject_pointer_arithmetic,
+          if (!extension_is_error()) expr_pos_warning(ec_nonobject_pointer_arithmetic,
                            &operator_position);
         }  /* if */
         result_type = type_pointed_to(ptr_op_type);
@@ -12815,7 +12832,7 @@ case.
             /* In some versions of GNU C void and function pointers can be
                incremented and decremented. */
             if (!expr_stack->marked_as_gnu_extension) {
-              expr_pos_warning(ec_nonobject_pointer_arithmetic,
+              if (!extension_is_error()) expr_pos_warning(ec_nonobject_pointer_arithmetic,
                                &operator_position);
             }  /* if */
           } else if (!check_object_pointer_operand(
@@ -13108,7 +13125,7 @@ and return the result in *result (or an error indication in *rcblock).
             /* GNU C allows void and function pointers to be incremented and
                decremented. */
             if (!expr_stack->marked_as_gnu_extension) {
-              expr_pos_warning(ec_nonobject_pointer_arithmetic,
+              if (!extension_is_error()) expr_pos_warning(ec_nonobject_pointer_arithmetic,
                                &operator_position);
             }  /* if */
           } else if (!check_object_pointer_operand(
@@ -15113,7 +15130,7 @@ scanned sizeof or __datasizeof expression, and return the result in *result
       sizeof_type = integer_type((an_integer_kind)ik_char);
       is_type = TRUE;
       if (gpp_mode) {
-        expr_pos_warning(ec_sizeof_function, &type_position);
+        if (!extension_is_error()) expr_pos_warning(ec_sizeof_function, &type_position);
       }  /* if */
     } else {
       expr_pos_error(ec_sizeof_function, &type_position);
@@ -15127,6 +15144,7 @@ scanned sizeof or __datasizeof expression, and return the result in *result
     if (gnu_mode && is_void_type(sizeof_type)) {
       /* GNU C/C++ evaluates sizeof(void) as 1. */
       if (gpp_mode) {
+        if (!extension_is_error())
         expr_issue_incomplete_type_diag(&type_position, sizeof_type,
                                         /*severity=*/es_warning);
       }  /* if */
@@ -15563,6 +15581,9 @@ standard headers (e.g., to implement <stdarg.h>).
   alignof_value = compute_alignof_value(alignof_type, is_type, operand_expr,
                                         &start_position, &is_error,
                                         &template_case);
+  if (is_void_type(alignof_type) && extension_is_error()) {
+    is_error = TRUE;
+  }  /* if */
   if (!is_type && !template_case && is_template_dependent_context() &&
       operand_is_instantiation_dependent(&operand)) {
     template_case = TRUE;
@@ -31910,7 +31931,7 @@ that case.
              is_function_type(type_pointed_to(operand_1->type)))) {
           /* GNU accepts arithmetic on void and function pointers. */
           if (!expr_stack->marked_as_gnu_extension) {
-            expr_pos_warning(ec_nonobject_pointer_arithmetic,
+            if (!extension_is_error()) expr_pos_warning(ec_nonobject_pointer_arithmetic,
                              &operator_position);
           }  /* if */
         } else {
@@ -31995,7 +32016,7 @@ that case.
           if (!operand_is_address_of_label(operand_1) &&
               !operand_is_address_of_label(&operand_2)) {
             if (!expr_stack->marked_as_gnu_extension) {
-              expr_pos_warning(ec_nonobject_pointer_arithmetic,
+              if (!extension_is_error()) expr_pos_warning(ec_nonobject_pointer_arithmetic,
                                &operator_position);
             }  /* if */
           }  /* if */
@@ -32053,7 +32074,7 @@ that case.
         if (!expr_stack->marked_as_gnu_extension) {
           /* Fine, but issue a warning because some versions of GNU C (2.96 in
              particular) are more strict. */
-          expr_pos_warning(ec_nonobject_pointer_arithmetic,
+          if (!extension_is_error()) expr_pos_warning(ec_nonobject_pointer_arithmetic,
                            &operator_position);
         }  /* if */
       } else {
@@ -37683,7 +37704,7 @@ assignment was a braced-init-list (allowed in C++11 mode),
                      Issue a warning in any case (unless prefixed with the
                      GNU __extension__ keyword. */
                   if (!expr_stack->marked_as_gnu_extension) {
-                    expr_pos_warning(ec_nonobject_pointer_arithmetic,
+                    if (!extension_is_error()) expr_pos_warning(ec_nonobject_pointer_arithmetic,
                                      &operator_position);
                   }  /* if */
                 }  /* if */
