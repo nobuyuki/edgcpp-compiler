@@ -47115,7 +47115,8 @@ the expression is also allowed to have that type.
 
   /* Convert to the required type. */
   if (alternate_type != NULL &&
-      identical_types(alternate_type, result.type)) {
+      identical_types(alternate_type,
+                      make_unqualified_type(result.type))) {
     required_type = alternate_type;
   }  /* if */
   prep_initializer_operand(&result, required_type, (a_boolean *)NULL,
