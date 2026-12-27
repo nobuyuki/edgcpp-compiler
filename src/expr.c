@@ -43252,7 +43252,8 @@ Scan a C++ lambda expression, e.g., something like
     expr_pos_error(ec_lambda_in_noexcept_specifier, &start_pos);
     err = TRUE;
     make_error_operand(result);
-  } else if (lambda_allowed_in_uneval_context &&
+  } else if (FALSE &&  /* C++20 allows them */
+             lambda_allowed_in_uneval_context &&
              !lambda->lambda_routine->is_constexpr &&
              (scope_stack_top().in_template_arg_list ||
               (orig_expr_stack->possible_rescan_context &&
