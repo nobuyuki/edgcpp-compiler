@@ -13698,6 +13698,22 @@ entries.
 }  /* push_expansion_suppression */
 
 
+a_pack_expansion_stack_entry_ptr push_first_scan_suppression(void)
+/*
+Like push_expansion_suppression, also where no enclosing template is
+variadic.
+*/
+{
+  a_pack_expansion_stack_entry_ptr	pesep = NULL;
+
+  if (is_uninstantiated_pack_expansion_context()) {
+    pesep = push_pack_expansion_stack();
+    pesep->is_suppression = TRUE;
+  }  /* if */
+  return pesep;
+}  /* push_first_scan_suppression */
+
+
 void pop_expansion_suppression(
 			a_pack_expansion_stack_entry_ptr	pesep)
 /*

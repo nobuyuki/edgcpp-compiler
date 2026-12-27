@@ -2505,6 +2505,8 @@ a trailing return type.
 }  /* check_type_with_placeholder_specifier */
 
 
+extern a_pack_expansion_stack_entry_ptr push_first_scan_suppression(void);
+
 static void scan_trailing_return_type(a_decl_parse_state  *dps,
                                       a_type_ptr          rout_type)
 /*
@@ -2579,7 +2581,16 @@ routine is also called for the trailing return type of a lambda declarator.
      the expression routines to know that we are parsing a trailing return
      type. */
   dps->has_trailing_return_type = TRUE;
-  type_name_full(&trt_dps);
+  {
+    /* In the scan that finds the "auto" parameters, those with a
+       "..." are no packs yet. */
+    a_pack_expansion_stack_entry_ptr  pesep = NULL;
+    if (dps->variant.auto_params != NULL && !dps->is_abbr_func_template) {
+      pesep = push_first_scan_suppression();
+    }  /* if */
+    type_name_full(&trt_dps);
+    pop_expansion_suppression(pesep);
+  }
   if (parameters_visible_late) {
     make_param_syms_invisible(TRUE);
   }  /* if */
