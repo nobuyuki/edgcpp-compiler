@@ -15335,6 +15335,11 @@ used and can be NULL).
     if (in_file_scope(init_con)) {
       switch_to_file_scope_region(&region_to_switch_back_to);
     }  /* if */
+    if (dip == NULL ||
+        dip->kind == (a_dynamic_init_kind)dik_constant) {
+      a_constant_ptr  own = copy_unshared_constant(init_con);
+      init_con->variant.aggregate = own->variant.aggregate;
+    }  /* if */
     lower_aggregate_designated_initializers(init_con, (a_constant_ptr)NULL,
                                             insert_location);
     /* Lowering may have changed the initializer from partially
