@@ -27816,6 +27816,12 @@ will be an lvalue instead of the usual prvalue.
         /* The list has a single expression member.  Remember its type for easy
            testing below. */
         singleton_expr_type = operand_of_arg_list_elem(list)->type;
+        if (gpp_mode && is_vector_type(dest_type) &&
+            !is_template_dependent_type(dest_type) &&
+            !is_template_dependent_type(singleton_expr_type) &&
+            !whole_vector_init_possible(list, skip_typerefs(dest_type))) {
+          aggregate_case = TRUE;
+        }  /* if */
       }  /* if */
 #if C99_IL_EXTENSIONS_SUPPORTED
     } else if (gpp_mode && gnu_version >= 40700 &&
