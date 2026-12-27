@@ -41942,6 +41942,114 @@ These cases are handled here by coalescing two tokens.
 }  /* check_for_pcc_compound_assignment_operators */
 
 
+/* The typedefs put out, if to be told of, and whether any are. */
+static a_type_ptr pretty_typedefs[64];
+static int        pretty_typedef_count = 0;
+static int        pretty_typedefs_shown = 0;
+static an_il_to_str_output_control_block *pretty_octl = NULL;
+
+static a_boolean pretty_typedef_is_invisible(a_type_ptr type,
+                                                    a_type_ptr *resolved)
+{
+  int i;
+  if (!pretty_typedefs_shown ||
+      pretty_octl->curr_template_arg_depth != 0 ||
+      is_template_dependent_type(type)) {
+    return TRUE;
+  }  /* if */
+  for (i = 0; i < pretty_typedef_count; ++i) {
+    if (pretty_typedefs[i] == type) return FALSE;
+  }  /* for */
+  if (i == 64) return TRUE;
+  pretty_typedefs[pretty_typedef_count++] = type;
+  return FALSE;
+}  /* pretty_typedef_is_invisible */
+
+
+/* How many of the template arguments of the class are to be put out: not the
+   last ones, if they are the default ones. */
+int pretty_arg_count(a_type_ptr class_type)
+{
+  int                   i = 0, result = 0;
+  a_symbol_ptr          templ_sym = class_template_for_type(class_type);
+  a_template_arg_ptr    tap = templ_arg_list_for_class(class_type);
+  a_template_param_ptr  tpp;
+  if (templ_sym == NULL || tap == NULL) return -1;
+  templ_sym = prototype_template_of(templ_sym);
+  if (templ_sym == NULL ||
+      template_supplement_for_symbol(templ_sym)->cache == NULL ||
+      template_supplement_for_symbol(templ_sym)->cache->decl_info == NULL) {
+    return -1;
+  }  /* if */
+  tpp = template_supplement_for_symbol(templ_sym)->cache->decl_info->
+                                                                    parameters;
+  begin_template_arg_list_traversal(tpp, tap, &tpp, &tap);
+  for (; tap != NULL; advance_to_next_template_arg(&tpp, &tap)) {
+    ++i;
+    if (tap->explicitly_specified || tpp == NULL || !tpp->has_default_arg) {
+      result = i;
+    }  /* if */
+  }  /* for */
+  return result;
+}  /* pretty_arg_count */
+
+
+/* add_template_arg_to_decorated_name, as GCC. */
+static void add_pretty_template_args(
+                                    a_template_arg_ptr                 tap,
+                                    a_template_param_ptr               tpp,
+                                    a_boolean                          *first,
+                                    an_il_to_str_output_control_block  *octl)
+{
+  a_template_param_ptr  param = tpp;
+  begin_template_arg_list_traversal(tpp, tap, &tpp, &tap);
+  for (; param != NULL; param = param->next) {
+    a_const_char      *name = param->param_symbol->header->identifier;
+    Small_string<100> buff;
+    a_type_ptr        type = NULL;
+    a_boolean         elem_first = TRUE;
+    if (strcmp(name, "<unnamed>") == 0) {
+      if (symbol_is(param->param_symbol, sk_constant)) {
+        name = "<anonymous>";
+      } else {
+        a_template_param_coordinate_ptr  coord;
+        coord = coordinates_of_template_param(param);
+        buff.reset_to("<template-parameter-", coord->depth, "-",
+                      coord->position, ">");
+        name = buff.as_temp_characters();
+      }  /* if */
+    }  /* if */
+    put_str_to_temp_text_buffer(*first ? " [with " : "; ");
+    *first = FALSE;
+    if (symbol_is(param->param_symbol, sk_constant)) {
+      /* (The symbol is of the argument in an instance.) */
+      type = param->variant.constant.ptr->type;
+      if (is_auto_template_param_type(type)) {
+        put_str_to_temp_text_buffer("auto ");
+        type = NULL;
+      } else {
+        form_type_first_part(type, /*under_lhs_declarator=*/FALSE,
+                             /*need_trailing_space=*/TRUE,
+                             TQ_NONE, FTO_NO_OPTIONS, octl);
+      }  /* if */
+      if (param->is_pack) put_str_to_temp_text_buffer("...");
+    }  /* if */
+    put_str_to_temp_text_buffer(name);
+    if (type != NULL) {
+      form_type_second_part_simple(type, /*under_lhs_declarator=*/FALSE, octl);
+    }  /* if */
+    put_str_to_temp_text_buffer(param->is_pack ? " = {" : " = ");
+    while (tap != NULL && tpp == param) {
+      if (!elem_first) put_str_to_temp_text_buffer(", ");
+      elem_first = FALSE;
+      form_a_template_arg(tap, octl);
+      advance_to_next_template_arg(&tpp, &tap);
+    }  /* while */
+    if (param->is_pack) put_ch_to_temp_text_buffer('}');
+  }  /* for */
+}  /* add_pretty_template_args */
+
+
 static void add_template_arg_to_decorated_name(
                                     a_template_arg_ptr                 tap,
                                     a_template_param_ptr               tpp,
@@ -41955,6 +42063,10 @@ rendered.  When the first argument is rendered, *first is set to FALSE.
 octl describes the output method.
 */
 {
+  if (form_name_as_gnu) {
+    add_pretty_template_args(tap, tpp, first, octl);
+    return;
+  }
   begin_template_arg_list_traversal(tpp, tap, &tpp, &tap);
   for (; tap != NULL; advance_to_next_template_arg(&tpp, &tap)) {
     a_type_ptr        param_constant_type = NULL;
@@ -42025,6 +42137,18 @@ for the __PRETTY_FUNCTION__ keyword.
     if (rp->source_corresp.is_class_member && rtsp->this_class == NULL) {
       put_str_to_temp_text_buffer("static ");
     }  /* if */
+    if (!is_lambda_body_routine_type(rp->type)) {
+      form_name_as_gnu = 1;
+      pretty_args = -1;
+      pretty_typedef_count = 0;
+      pretty_typedefs_shown = 1;
+      pretty_octl = &octl;
+      octl.suppress_typedefs = FALSE;
+      octl.is_typedef_invisible = pretty_typedef_is_invisible;
+    }
+    if (rp->is_consteval) {
+      put_str_to_temp_text_buffer("consteval ");
+    } else
     if (rp->is_declared_constexpr) {
       put_str_to_temp_text_buffer("constexpr ");
     }  /* if */
@@ -42051,6 +42175,7 @@ for the __PRETTY_FUNCTION__ keyword.
       unexpected_condition();
     }  /* if */
   }  /* if */
+  pretty_routine = type_to_render;
   if (special_kind_is(rp, sfk_constructor) ||
 #if MICROSOFT_EXTENSIONS_ALLOWED
       special_kind_is(rp, sfk_static_constructor) ||
@@ -42099,6 +42224,7 @@ for the __PRETTY_FUNCTION__ keyword.
   } else {
     form_function_declarator(type_to_render, &octl);
   }  /* if */
+  pretty_typedefs_shown = 0;
   if (templ_info != NULL) {
     /* Render the non-Microsoft form template arguments.  For example:
          void f5(T) [with T = const char*, TT = float]
@@ -42130,9 +42256,24 @@ for the __PRETTY_FUNCTION__ keyword.
         add_template_arg_to_decorated_name(tap, tpp, &first, &octl);
       }  /* if */
     }  /* while */
+    if (form_name_as_gnu) {
+      int i, count = pretty_typedef_count;
+      for (i = 0; i < count; ++i) {
+        a_type_ptr tp = pretty_typedefs[i];
+        put_str_to_temp_text_buffer(first ? " [with " : "; ");
+        first = FALSE;
+        pretty_typedefs_shown = 1;
+        form_type(tp, &octl);
+        pretty_typedefs_shown = 0;
+        put_str_to_temp_text_buffer(" = ");
+        form_type(tp, &octl);
+      }  /* for */
+    }  /* if */
     /* All arguments have been rendered.  Append the closing bracket. */
     put_ch_to_temp_text_buffer(']');
   }  /* if */
+  form_name_as_gnu = 0;
+  pretty_routine = NULL;
   put_ch_to_temp_text_buffer('\0');
   return temp_text_buffer;
 }  /* get_pretty_function_name */
@@ -42274,6 +42415,30 @@ string (if include_quote is TRUE).
       /* The quote must overwrite the terminating null character. */
       --pos_in_temp_text_buffer;
     }  /* if */
+    {
+      /* Escape the quotes and backslashes, but for the backslash of a
+         universal character name. */
+      sizeof_t from = pos_in_temp_text_buffer, to, added = 0, i;
+      char     next = '\0';
+      for (i = 0; i < from; ++i) {
+        if (temp_text_buffer[i] == '"' ||
+            (temp_text_buffer[i] == '\\' &&
+             temp_text_buffer[i+1] != 'u' && temp_text_buffer[i+1] != 'U')) {
+          ++added;
+        }  /* if */
+      }  /* for */
+      to = from + added;
+      ensure_temp_text_buffer_space(to + 1);
+      pos_in_temp_text_buffer = to;
+      while (to != from) {
+        char ch = temp_text_buffer[--from];
+        temp_text_buffer[--to] = ch;
+        if (ch == '"' || (ch == '\\' && next != 'u' && next != 'U')) {
+          temp_text_buffer[--to] = '\\';
+        }  /* if */
+        next = ch;
+      }  /* while */
+    }
     put_str_to_temp_text_buffer("\"");
   }  /* if */
 }  /* finalize_function_name_string */

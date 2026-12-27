@@ -699,6 +699,14 @@ void db_abbr_expr(an_expr_node_ptr                       expr,
                   an_il_to_str_output_control_block_ptr  octl);
 #endif /* DEBUG */
 
+/* Used to form __PRETTY_FUNCTION__ as GCC does. */
+extern int form_name_as_gnu;
+extern a_type_ptr pretty_routine;
+extern int pretty_args;
+#if !STANDALONE_UTILITY_PROGRAM
+extern int pretty_arg_count(a_type_ptr class_type);  /* In expr.c. */
+#endif /* !STANDALONE_UTILITY_PROGRAM */
+
 extern void il_to_str_one_time_init(void);
 extern void il_to_str_init(void);
 

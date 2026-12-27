@@ -790,6 +790,15 @@ to the corresponding template parameter.
 }  /* next_template_arg_and_param */
 
 
+/* Whether a name is formed as GCC does for __PRETTY_FUNCTION__ (see expr.c);
+   the type of the function; how many of the template arguments of the class
+   named next to put out (-1: all). */
+int               form_name_as_gnu = 0;
+a_type_ptr        pretty_routine = NULL;
+int               pretty_args = -1;
+static a_boolean  pretty_all = FALSE;
+
+
 void form_template_args(a_template_arg_ptr                    tap,
                         a_template_parameter_ptr              tpp,
                         an_il_to_str_output_control_block_ptr octl)
@@ -800,6 +809,8 @@ in the way described by octl.  If tap is NULL or if octl indicates that
 template arguments should be suppressed, nothing is put out.
 */
 {
+  int num_args_left = pretty_args;
+  pretty_args = -1;
   ++octl->curr_template_arg_depth;
   if (!octl->suppress_template_args && tap != NULL) {
     a_boolean saved_nontype_tpl_arg =
@@ -836,7 +847,7 @@ template arguments should be suppressed, nothing is put out.
       octl->incomplete_output = TRUE;
     } else {
       skip_start_of_pack_markers(&tap, &tpp);
-      if (tap != NULL) {
+      if (tap != NULL && num_args_left != 0) {
         for (;;) {
 #if BACK_END_IS_CP_GEN_BE
           tap->parent_arg = parent_arg;
@@ -858,11 +869,15 @@ template arguments should be suppressed, nothing is put out.
           form_a_template_arg(tap, octl);
           next_template_arg_and_param(&tap, &tpp);
           /* Stop after the last argument. */
-          if (tap == NULL) break;
+          if (tap == NULL || --num_args_left == 0) break;
           /* Put a comma between arguments. */
           octl->output_str(", ", octl);
         }  /* for */
       }  /* if */
+    }  /* if */
+    if (form_name_as_gnu && pos_in_temp_text_buffer != 0 &&
+        temp_text_buffer[pos_in_temp_text_buffer - 1] == '>') {
+      octl->output_str(" ", octl);
     }  /* if */
     octl->output_str(">", octl);
     if (octl->gen_compilable_code) {
@@ -926,6 +941,9 @@ for a lambda closure class.
   return result;
 }  /* scp_is_lambda_closure_class */
 
+
+static void form_tag_kind(a_type_kind                           kind,
+                          an_il_to_str_output_control_block_ptr octl);
 
 static
 a_boolean form_name_if_lambda(a_source_correspondence               *scp,
@@ -1008,6 +1026,15 @@ The output includes template arguments on template classes.
       check_assertion(!octl->gen_compilable_code);
       octl->output_str("<", octl);
       octl->output_str(error_text(ec_unnamed), octl);
+      if (form_name_as_gnu && entry_kind == iek_type) {
+        a_type_kind kind = ((a_type_ptr)scp)->kind;
+        if (kind == tk_integer) kind = (a_type_kind)tk_enum;
+        if (kind == tk_enum || kind == tk_class || kind == tk_struct ||
+            kind == tk_union) {
+          octl->output_str(" ", octl);
+          form_tag_kind(kind, octl);
+        }  /* if */
+      }  /* if */
 #if DEBUG
       if (octl->debug_output) {
         octl->output_str("@", octl);
@@ -1044,6 +1071,11 @@ The output includes template arguments on template classes.
          eliminated. */
       if (is_immediate_class_type(type)) {
         tap = class_type_supp(type)->template_arg_list;
+#if !STANDALONE_UTILITY_PROGRAM
+        if (form_name_as_gnu && !pretty_all && tap != NULL) {
+          pretty_args = pretty_arg_count(type);
+        }  /* if */
+#endif /* !STANDALONE_UTILITY_PROGRAM */
       } else if (type->kind == (a_type_kind)tk_typeref) {
         tap = type->variant.typeref.extra_info->orig_template_arg_list;
       }  /* if */
@@ -1349,7 +1381,8 @@ Output a reference to a tag, doing output in the way described by octl.
   } else {
     /* Default handling. */
     if (il_header.source_language == sl_C ||
-        ((type_is_unnamed(type) || octl->use_microsoft_format) &&
+        (((type_is_unnamed(type) && !form_name_as_gnu) ||
+          octl->use_microsoft_format) &&
          !type_is_lambda_closure(type))) {
       /* In C, put "struct", "union", or "enum" on tags.  In C++, do it
          only for unnamed tags or when emulating the Microsoft __FUNCSIG__
@@ -1459,6 +1492,19 @@ common_long_long_processing:
                                 p = "unsigned _BitInt";   break;
     default:                    p = "**BAD-INT-KIND**";
   }  /* switch */
+  if (form_name_as_gnu) {
+    switch (kind) {
+      case ik_short:              p = "short int";              break;
+      case ik_unsigned_short:     p = "short unsigned int";     break;
+      case ik_long:               p = "long int";               break;
+      case ik_unsigned_long:      p = "long unsigned int";      break;
+      case ik_long_long:          p = "long long int";          break;
+      case ik_unsigned_long_long: p = "long long unsigned int"; break;
+      case ik_int128:             p = "__int128";               break;
+      case ik_unsigned_int128:    p = "__int128 unsigned";      break;
+      default:                                                  break;
+    }  /* switch */
+  }  /* if */
   return p;
 }  /* int_kind_name_full */
 
@@ -2456,6 +2502,7 @@ by octl.
       } else {
         /* Normal integer type. */
         if (type->variant.integer.explicitly_signed &&
+            !form_name_as_gnu &&
             /* "signed" is not allowed when generating pcc code. */
             !octl->gen_pcc_code) {
           octl->output_str("signed ", octl);
@@ -3323,7 +3370,7 @@ if FTO_SUPPRESS_SPECIFIERS is TRUE, suppress generation of the type specifiers
     /* Pointer or reference type. */
     form_type_first_part(pointee,
                          /*under_lhs_declarator=*/TRUE,
-                         /*need_trailing_space=*/TRUE,
+                         /*need_trailing_space=*/!form_name_as_gnu,
                          TQ_NONE, options, octl);
     /* Output "*" or "&" for pointer or reference. */
     /* Or, "^" or "%" for C++/CLI handles and references. */
@@ -3370,6 +3417,9 @@ if FTO_SUPPRESS_SPECIFIERS is TRUE, suppress generation of the type specifiers
         }  /* if */
       }  /* if */
 #endif /* MICROSOFT_EXTENSIONS_ALLOWED */
+    }  /* if */
+    if (form_name_as_gnu && (qualifiers != TQ_NONE || need_trailing_space)) {
+      octl->output_str(" ", octl);
     }  /* if */
     /* Output the type qualifiers on the pointer, if any. */
     if (qualifiers != TQ_NONE) {
@@ -3445,6 +3495,7 @@ if FTO_SUPPRESS_SPECIFIERS is TRUE, suppress generation of the type specifiers
       is_deduction_guide = TRUE;
     }  /* if */
     if ((rtsp->trailing_return_type || is_lambda || is_deduction_guide) &&
+        !(form_name_as_gnu && !is_lambda) &&
         !is_for_c_gen_be(octl)) {
       /* For a routine type specified with a trailing return type, the 
          type specifiers are simply "auto", except for lambda expressions
@@ -3462,7 +3513,9 @@ if FTO_SUPPRESS_SPECIFIERS is TRUE, suppress generation of the type specifiers
                                              octl);
       form_type_first_part(return_type,
                            /*under_lhs_declarator=*/FALSE,
-                           /*need_trailing_space=*/TRUE,
+                           /*need_trailing_space=*/!form_name_as_gnu ||
+                                                   under_lhs_declarator ||
+                                                   need_trailing_space,
                            TQ_NONE, options, octl);
     }  /* if */
     /* This is a right-side declarator, so if it's under a left-side
@@ -3638,7 +3691,8 @@ in the way described by octl.
   } else {
     a_boolean            is_lambda = is_lambda_body_routine_type(type);
     a_type_qualifier_set qualifiers =
-            rtsp->this_class != NULL ? rtsp->qualifiers | rtsp->this_qualifiers
+            rtsp->this_class != NULL || form_name_as_gnu
+                                 ? rtsp->qualifiers | rtsp->this_qualifiers
                                      : TQ_NONE;
     /* Default processing. */
     octl->output_str("(", octl);
@@ -3678,7 +3732,9 @@ in the way described by octl.
             if (param->is_cli_param_array) octl->output_str("... ", octl);
 #endif /* MICROSOFT_EXTENSIONS_ALLOWED */
             form_type(param->type, octl);
-            if (param->is_parameter_pack) octl->output_str("...", octl);
+            if (param->is_parameter_pack) {
+              octl->output_str(form_name_as_gnu ? " ..." : "...", octl);
+            }  /* if */
             /* Default argument expressions are not put out. */
             if (param->next != NULL &&
                 !(octl->suppress_compiler_generated_parameters &&
@@ -3730,11 +3786,13 @@ in the way described by octl.
     } else if (rtsp->ref_qualifiers == (a_ref_qualifier_kind)rqk_rvalue) {
       octl->output_str(" &&", octl);
     }  /* if */
-    if ((rtsp->trailing_return_type || is_lambda) && !is_for_c_gen_be(octl)) {
+    if ((rtsp->trailing_return_type || is_lambda) && !is_for_c_gen_be(octl) &&
+        !(form_name_as_gnu && !is_lambda)) {
       octl->output_str("->", octl);
       form_type(type->variant.routine.return_type, octl);
     }  /* if */
-    if (!octl->gen_compilable_code && exc_spec_in_func_type) {
+    if (!octl->gen_compilable_code && exc_spec_in_func_type &&
+        !(form_name_as_gnu && type == pretty_routine)) {
       form_exception_specification(type, octl);
     }  /* if */
   }  /* if */
@@ -4254,13 +4312,16 @@ precedence confusion.  Do the output in the way described by octl.
         !(is_for_c_gen_be(octl) && octl->gen_pcc_code)) ||
       /* ... or, it's a constant that's shorter than int, ... */
        (integer_type_constant && (int)ikind < (int)ik_int &&
+        !form_name_as_gnu &&
         !octl->suppress_cast_on_short_integral_const) ||
       /* ... or, we're generating K&R C and it's an unsigned constant
          (pcc doesn't support unsigned integral constants), ... */
         (!signed_constant && octl->gen_pcc_code))) {
     /* ... then prefix the constant with an explicit cast. */
     output_optional_open_paren(&need_parens, &need_cast_close_paren, octl);
+    pretty_all = TRUE;
     form_cast(constant->type, octl);
+    pretty_all = FALSE;
   }  /* if */
 #if GNU_EXTENSIONS_ALLOWED
   if (constant->kind == (a_constant_repr_kind)ck_label_difference) {
@@ -4280,7 +4341,9 @@ precedence confusion.  Do the output in the way described by octl.
   if (signed_constant && sign_of_integer_constant(constant) < 0) {
     /* Negative value.  Put in parentheses. */
     is_negative = TRUE;
-    output_optional_open_paren(&need_parens, &need_negative_close_paren, octl);
+    if (!form_name_as_gnu) {
+      output_optional_open_paren(&need_parens, &need_negative_close_paren, octl);
+    }  /* if */
     if (octl->gen_compilable_code) {
       /* Check for cases on two's complement machines where the constant
          cannot be represented as a positive constant preceded by a minus
@@ -4320,7 +4383,7 @@ precedence confusion.  Do the output in the way described by octl.
     literal_form = decimal_str_for_integer_constant(eff_constant);
   }  /* if */
   output_partial_token_str(literal_form.as_temp_characters(), octl);
-  if (!octl->part_of_ud_literal) {
+  if (!octl->part_of_ud_literal && !form_name_as_gnu) {
     /* Put out a suffix if needed.  The suffix must be suppressed for the
        numeric part of a user-defined literal lest it be considered part of
        the literal suffix. */
@@ -4412,7 +4475,7 @@ output.
       /* Default case: no escape sequence is defined. */
       default:                    break;
     }  /* switch */
-    if (c != 0) {
+    if (c != 0 && !form_name_as_gnu) {
       /* Use a defined escape code. */
       a_string_view escape_code(&c, 1);
 
@@ -5169,8 +5232,8 @@ parentheses are not needed.
     if (local_type_decay_used) *type_decay_used = TRUE;
   } else if (base_entity_only) {
     /* We've been told not to look at addressing modifiers, so stop here. */
-#if !DO_IL_LOWERING
-  } else if (constant->variant.address.subobject_path != NULL) {
+  } else if ((!DO_IL_LOWERING || form_name_as_gnu) &&
+             constant->variant.address.subobject_path != NULL) {
     /* Use the subobject path to form the lvalue. */
     a_subobject_path_ptr  path = constant->variant.address.subobject_path;
     while (path != NULL) {
@@ -5198,12 +5261,21 @@ parentheses are not needed.
           break;
         }  /* if */
       } else if (path->is_base_class) {
+        if (form_name_as_gnu && gen_output) {
+          octl->output_str(".", octl);
+          form_type(skip_typerefs(type), octl);
+          octl->output_str("::<anonymous>", octl);
+        }  /* if */
         type = path->variant.base_class->type;
         *offset -= (a_targ_ptrdiff_t)path->variant.base_class->offset;
       } else {
         field = path->variant.field;
         if (gen_output) {
           octl->output_str(".", octl);
+          if (form_name_as_gnu) {
+            form_type(skip_typerefs(type), octl);
+            octl->output_str("::", octl);
+          }  /* if */
           form_unqualified_name(&field->source_corresp, iek_field, octl);
         }  /* if */
         type = field->type;
@@ -5212,7 +5284,6 @@ parentheses are not needed.
       path = path->next;
     }  /* while */
     *formed_useful_lvalue = TRUE;
-#endif /* !DO_IL_LOWERING */
   } else {
     /* Loop, refining the lvalue each time around, until we get something with
        the right type and right address, or until we decide to give up. */
@@ -5613,7 +5684,13 @@ precedence confusion.  Do the output in the way described by octl.
                                                : skip_typedefs(desired_type);
   if (desired_type != NULL &&
       !standalone_identical_types(direct_achieved_type, direct_desired_type)) {
-    if (!constant->implicit_cast &&
+    if (form_name_as_gnu && formed_useful_lvalue && offset == 0 &&
+        constant->kind == (a_constant_repr_kind)ck_address &&
+        constant->variant.address.kind ==
+                                  (an_address_base_kind)abk_variable &&
+        !is_void_type(desired_type)) {
+      /* Only qualifiers differ, or a base class is addressed. */
+    } else if (!constant->implicit_cast &&
         constant->variant.address.kind == (an_address_base_kind)abk_routine) {
       /* Function declarators don't get shared, so a pointer equality test
          doesn't work well.  We also can't use a routine like
@@ -5777,6 +5854,12 @@ precedence confusion.  Do the output in the way described by octl.
 #endif /* MICROSOFT_EXTENSIONS_ALLOWED */
     } else if (type_decay_used) {
       /* Using type decay to get a pointer. */
+    } else if (form_name_as_gnu) {
+      if (constant->variant.address.kind !=
+                                       (an_address_base_kind)abk_routine) {
+        octl->output_str("(& ", octl);
+        need_ampersand_paren = TRUE;
+      }  /* if */
     } else {
       output_optional_open_paren(&need_parens, &need_ampersand_paren, octl);
       if (constant->kind == (a_constant_repr_kind)ck_address &&
@@ -6845,6 +6928,10 @@ precedence confusion.  Do the output in the way described by octl.
         /* The source form used reinterpret_cast, so a cast is needed. */
         need_cast = TRUE;
         need_reinterpret_cast = TRUE;
+      } else if (form_name_as_gnu &&
+                 kind == (a_constant_repr_kind)ck_integer &&
+                 (is_integral_or_enum_type(con_type) || is_pointer_type(con_type))) {
+        /* form_integer_constant puts out the cast to an enum type. */
       } else if (constant->explicit_cast_applied ||
                  constant->is_compound_literal) {
         /* The source form involved an explicit cast. */
@@ -6963,8 +7050,12 @@ precedence confusion.  Do the output in the way described by octl.
       /* See if the constant is an enum constant, but don't emit enum
          constants when generating K&R C from the C-generating back end. */
       is_enum = !(is_for_c_gen_be(octl) && octl->gen_pcc_code) &&
-                is_enum_constant(constant) && !is_undefined_opaque_enum;
+                (is_enum_constant(constant) ||
+                 (form_name_as_gnu && is_enum_type(con_type))) &&
+                !is_undefined_opaque_enum;
       if (is_enum && has_name(constant) &&
+          !(form_name_as_gnu &&
+            is_enum_constant_equivalent(constant, &equiv_constant)) &&
           !(is_for_c_gen_be(octl) &&
             !constant->is_named_constant_definition)) {
         /* A named enum constant.  The original constant entry used to
@@ -7007,14 +7098,17 @@ precedence confusion.  Do the output in the way described by octl.
            an initializer; it's a nonshared constant with the same value as
            the named enumeration constant). */
         check_assertion(equiv_constant != NULL);
+        pretty_all = TRUE;
         form_name(&equiv_constant->source_corresp, iek_constant, octl);
+        pretty_all = FALSE;
 #if GNU_EXTENSIONS_ALLOWED
       } else if (!is_for_c_gen_be(octl) && constant->null_keyword) {
         /* The GNU C++ __null keyword. */
         octl->output_str("__null", octl);
 #endif /* GNU_EXTENSIONS_ALLOWED */
       } else if (!is_for_c_gen_be(octl) &&
-                 (is_nullptr_type(con_type) || constant->nullptr_keyword)) {
+                 (is_nullptr_type(con_type) ||
+                  (constant->nullptr_keyword && !form_name_as_gnu))) {
         /* The C++ and C++/CLI nullptr keyword.  (We test the type in
            addition to checking constant->nullptr_keyword in order to
            handle the case of a call to a constexpr function resulting in a
@@ -7050,7 +7144,10 @@ precedence confusion.  Do the output in the way described by octl.
         /* coverity[var_deref_model] */
       } else if (!is_for_c_gen_be(octl) &&
                  il_header.source_language == sl_Cplusplus &&
-                 is_character_type(con_type)) {
+                 is_character_type(con_type) &&
+                 !(form_name_as_gnu &&
+                   (con_type->variant.integer.int_kind == ik_signed_char ||
+                    con_type->variant.integer.int_kind == ik_unsigned_char))) {
         /* In C++, character constants have char type. */
         a_boolean       ovflo, need_char_cast_close_paren = FALSE;
         /* coverity[var_deref_op] */
@@ -7076,6 +7173,7 @@ precedence confusion.  Do the output in the way described by octl.
         /* coverity[var_deref_op] */
       } else if (!is_for_c_gen_be(octl) &&
                  con_type->kind == (a_type_kind)tk_integer &&
+                 !form_name_as_gnu &&
                  (constant->character_kind == (a_character_kind)chk_char8_t ||
                   !is_normal_character_kind(constant->character_kind))) {
         /* A wide character literal (wchar_t, char16_t, or char32_t) or a
