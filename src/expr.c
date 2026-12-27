@@ -48326,7 +48326,11 @@ dynamic init entry if one is created to represent this initializer
       conv_context |= CCO_INITIALIZING_FIELD;
     } else {
       /* We're initializing a variable or part of a variable. */
-      conv_context |= CCO_INITIALIZING_VARIABLE;
+      if (!(is->paren_as_aggregate_init &&
+            !is->non_top_level_aggregate && !is_var_init &&
+            is_any_reference_type(dest_type))) {
+        conv_context |= CCO_INITIALIZING_VARIABLE;
+      }  /* if */
       if (is->static_lifetime_init) conv_context |= CCO_STATIC_LIFETIME;
     }  /* if */
   } else if (is->is_base_init) {

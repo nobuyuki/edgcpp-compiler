@@ -5129,6 +5129,9 @@ skip:;
 }  /* function_template_call_argument_deduction */
 
 
+static void extend_lifetimes_in_aggregate(a_dynamic_init_ptr dip,
+                                          a_boolean          static_lifetime);
+
 static a_source_position  position_of_resolved_call;
 
 /* The position of the call resolved, for its duration. */
@@ -24448,6 +24451,12 @@ was done.
                                           elision_done, dip,
                                           (an_expr_node_ptr *)NULL);
     if ((*dip) != NULL &&
+        (conv_context & CCO_INITIALIZING_VARIABLE)) {
+      extend_lifetimes_in_aggregate(
+                                    *dip,
+                                    (conv_context & CCO_STATIC_LIFETIME) != 0);
+    }  /* if */
+    if ((*dip) != NULL &&
         (*dip)->is_creation_of_initializer_list_object &&
         (conv_context & CCO_INITIALIZING_VARIABLE)) {
       /* The lifetime of the array underlying an std::initializer_list object
@@ -24908,6 +24917,56 @@ binds to.
 }  /* mark_variable_being_initialized_as_extending_lifetime */
 
 
+static a_boolean extend_top_temporary_lifetimes(an_expr_node_ptr node,
+                                                a_boolean static_lifetime);
+static void extend_temporary_lifetime(a_dynamic_init_ptr dip,
+                                      a_boolean          static_lifetime);
+
+/* Extend the lifetimes of the temporaries that the initialization dip
+   of an aggregate whose lifetime is extended binds to references. */
+static void extend_lifetimes_in_constant(a_constant_ptr con,
+                                                a_boolean static_lifetime)
+{
+  if (con->explicit_parentheses_on_aggregate) return;
+  for (con = con->variant.aggregate.first_constant; con != NULL;
+       con = con->next) {
+    if (con->kind == (a_constant_repr_kind)ck_aggregate) {
+      extend_lifetimes_in_constant(con, static_lifetime);
+    } else if (con->kind == (a_constant_repr_kind)ck_dynamic_init) {
+      a_dynamic_init_ptr  dip = con->variant.dynamic_init.ptr;
+      if (dip->is_creation_of_initializer_list_object) {
+        extend_temporary_lifetime(
+                         effective_dynamic_init_for_initializer_list_object(
+                                                       dip, (a_type **)NULL),
+                         static_lifetime);
+      } else if (dyn_init_is(dip, dik_expression)) {
+        an_expr_node_ptr  node = skip_parens(dip->variant.expression);
+        if (is_operation_node(node) &&
+            node_operator_is(node, eok_reference_to)) {
+          (void)extend_top_temporary_lifetimes(
+                                           node->variant.operation.operands,
+                                           static_lifetime);
+        }  /* if */
+      } else {
+        extend_lifetimes_in_aggregate(dip, static_lifetime);
+      }  /* if */
+    }  /* if */
+  }  /* for */
+}
+
+static void extend_lifetimes_in_aggregate(a_dynamic_init_ptr dip,
+                                                 a_boolean static_lifetime)
+{
+  dip = skip_constexpr_init_folding(dip);
+  if (dyn_init_is(dip, dik_nonconstant_aggregate) &&
+      dip->variant.constant.ptr != NULL &&
+      dip->variant.constant.ptr->kind == (a_constant_repr_kind)ck_aggregate) {
+    extend_lifetimes_in_constant(dip->variant.constant.ptr,
+                                        static_lifetime);
+  }  /* if */
+}
+
+
 static void extend_temporary_lifetime(a_dynamic_init_ptr dip,
                                       a_boolean          static_lifetime)
 /*
@@ -24931,6 +24990,8 @@ the lifetime of the temporary is extended to match that of the reference.
                                                             (a_type **)NULL);
     extend_temporary_lifetime(dipa, static_lifetime);
   }  /* if */
+  /* (Before it: they are destroyed after it.) */
+  extend_lifetimes_in_aggregate(dip, static_lifetime);
   if (static_lifetime) dip->static_temp = TRUE;
   dip->has_temporary_lifetime = FALSE;
   /* The "lifetime != NULL" test here deals with initializations that

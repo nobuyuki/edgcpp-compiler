@@ -29532,16 +29532,17 @@ description if one is associated with this dip.
            in an enclosing lifetime whose initialization overlapped the
            lifetime of the inner lifetime temporaries, it no longer does.
            Clear the flag that indicates that. */
+        /* There may be several of them, e.g., the temporaries bound to the
+           members of an aggregate. */
         a_dynamic_init_ptr outer_dip = olp->parent_destruction_sublist;
-        if (outer_dip != NULL) {
-          if (outer_dip->overlaps_temps_in_inner_lifetime &&
-              outer_dip->lifetime_of_overlapping_temps == olp) {
-            outer_dip->overlaps_temps_in_inner_lifetime = FALSE;
-            outer_dip->lifetime_of_overlapping_temps = NULL;
-            olp->parent_destruction_sublist =
-                                           outer_dip->next_in_destruction_list;
-          }  /* if */
-        }  /* if */
+        while (outer_dip != NULL &&
+               outer_dip->overlaps_temps_in_inner_lifetime &&
+               outer_dip->lifetime_of_overlapping_temps == olp) {
+          outer_dip->overlaps_temps_in_inner_lifetime = FALSE;
+          outer_dip->lifetime_of_overlapping_temps = NULL;
+          outer_dip = outer_dip->next_in_destruction_list;
+          olp->parent_destruction_sublist = outer_dip;
+        }  /* while */
       }  /* if */
     } else {
       /* It's not the head; link around it once the previous entry in the
