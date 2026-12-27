@@ -16814,9 +16814,15 @@ not_direct_binding_case:
         } else if ((conv_context & CCO_ANY_CV_QUAL_ON_PTR_ALLOWED) &&
                    is_pointer_type(unqual_return_type) &&
                    is_pointer_type(dest_type) &&
-                   f_identical_types(type_pointed_to(unqual_return_type),
-                                     type_pointed_to(dest_type),
-                                     ITF_IGNORE_TOP_LEVEL_QUALIFIERS)) {
+                   impl_conversion_possible(
+                      return_type, FALSE, FALSE, FALSE,
+                      orig_is_copy_initialization, (a_constant_ptr)NULL,
+                      make_pointer_type(make_qualified_type(
+                        type_pointed_to(dest_type),
+                        get_type_qualifiers(
+                                 type_pointed_to(unqual_return_type)))),
+                      FALSE, FALSE, TRUE, ec_no_error,
+                      &std_conversion)) {
           /* In some cases (e.g., first operand for "->*") we need a particular
              pointer type but we accept any cv-qualification on the
              underlying type. */
@@ -19169,7 +19175,18 @@ Adjust the operand type to match the type requirement.
 #endif /* MICROSOFT_EXTENSIONS_ALLOWED */
         /* Do not insert code here. */
         {
-          specific_type = make_pointer_type(pm_class_type(specific_type));
+          a_routine_ptr crp = arg_match->conversion.routine;
+          specific_type = pm_class_type(specific_type);
+          if (crp != NULL && special_kind_is(crp, sfk_conversion)) {
+            a_type_ptr rtp = skip_typerefs(
+                    prvalue_return_type_of(skip_typerefs(crp->type)));
+            if (is_pointer_type(rtp)) {
+              specific_type = make_qualified_type(
+                                specific_type,
+                                get_type_qualifiers(type_pointed_to(rtp)));
+            }  /* if */
+          }  /* if */
+          specific_type = make_pointer_type(specific_type);
         }  /* if */
       }  /* if */
       if (type_code == CLASS_TYPE_CODE &&
