@@ -6491,6 +6491,11 @@ GNU allows a syntax similar to Fortran's assigned goto:
   /* Do processing required for any pragmas that are bound to the current
      statement. */
   process_curr_construct_pragmas((a_symbol_ptr)NULL, sp);
+  if (!C_mode() && depth_innermost_function_scope != NO_SCOPE_DEPTH) {
+    a_scope_stack_entry  *ssep = &scope_stack[depth_innermost_function_scope];
+    ssep->return_value_optimization_possible = FALSE;
+    ssep->il_scope->variant.routine.return_value_variable = NULL;
+  }  /* if */
   goto_pos = pos_curr_token;
   /* Ignore the initial "goto". */
 #if CHECKING
