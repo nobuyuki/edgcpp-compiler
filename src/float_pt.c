@@ -1313,6 +1313,10 @@ overflow or underflow.  If the conversion can be done, return the result in
      same as the target.  For cases where this doesn't hold (e.g., if the
      host is using 64-bit long double), the SoftFloat routines need to be used
      to do that conversion (a check is made in check_target_configuration). */
+  if (targ_ldbl_mant_dig == 113) {  /* Binary128 long double */
+    (void)memcpy(result, &val, sizeof(val));
+    return;
+  }
   long double     ldbl_val = (long double)val;
 #if TARG_HAS_IEEE_FLOATING_POINT
   a_host_fp_value round_trip_val = ldbl_val;
@@ -1477,6 +1481,10 @@ Fetch the value from float_value (of kind kind) and return it.
       unexpected_condition();
     }  /* if */
 #else /* !USE_SOFTFLOAT */
+    if (targ_ldbl_mant_dig == 113) {  /* Binary128 long double */
+      (void)memcpy((char *)&temp, (char *)float_value, sizeof(temp));
+      return temp;
+    }
     long double	long_double_temp;
     /* Use memcpy to copy the value since float_value might not be correctly
        aligned. */
@@ -2977,7 +2985,9 @@ before setting it if there are unused bits.
     } else {
 #if FP_HAS_LONG_DOUBLE
       check_assertion(repr_is_long_double(kind));
-      res = read_long_double((unsigned char *)&float_value_temp, str,
+      res = targ_ldbl_mant_dig == 113  /* Binary128 long double */
+        ? read_float128((unsigned char *)&float_value_temp, str, (int)strlen(str))
+        : read_long_double((unsigned char *)&float_value_temp, str,
                              (int)strlen(str));
 #if DEBUG
       if (db_flag_is_set("fp")) {
@@ -3360,7 +3370,9 @@ value might use (plus a temporary null character).
   } else {
 #if FP_HAS_LONG_DOUBLE
     check_assertion(repr_is_long_double(value.kind));
-    res = write_long_double(buff_ptr, (int)size_hint, float_as_char);
+    res = targ_ldbl_mant_dig == 113  /* Binary128 long double */
+      ? write_float128(buff_ptr, (int)size_hint, float_as_char)
+      : write_long_double(buff_ptr, (int)size_hint, float_as_char);
 #if DEBUG
     if (db_flag_is_set("fp")) {
       fprintf(f_debug, "write_long_double: res=%d\n  ", (int)res);
