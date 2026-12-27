@@ -27463,8 +27463,18 @@ non-NULL (it's NULL by default), update *diag_list accordingly.
                       params = sym->variant.template_info->cache->decl_info->
                                                                     parameters;
   a_boolean           saved_in_concept_rescan;
+  a_pack_expansion_stack_entry_ptr
+                      constraint_pesep = NULL;
 
   push_instantiation_scope_for_rescan(sym);
+  if (a_constraint_element::next != NULL) {
+    constraint_pesep = push_constraint_element(
+                              a_constraint_element::next->pedp,
+                              subst_pairs,
+                              a_constraint_element::next->index,
+                              a_constraint_element::next->count);
+    a_constraint_element::next = NULL;
+  }  /* if */
   /* Record that we're rescanning a concept.  This limits the substitution
      to the concept parameters, instead of picking up enclosing template
      parameters from the context that triggered the concept-id substitution. */
@@ -27479,6 +27489,7 @@ non-NULL (it's NULL by default), update *diag_list accordingly.
                                             subst_pairs, &constraint->position,
                                             CTWS_NO_OPTIONS, &copy_error,
                                             ctws_state);
+  abandon_potential_pack_expansion_context(constraint_pesep);
   if (copy_error) {
     result = FALSE;
   } else {

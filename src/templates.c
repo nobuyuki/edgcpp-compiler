@@ -11913,6 +11913,7 @@ TRUE, issue a diagnostic explaining the failure.
     a_boolean             auto_param_seen = FALSE;
     a_template_arg_ptr    tap = args;
     a_template_param_ptr  tpp, params = templ_params_of(template_sym);
+    a_template_param_ptr  checked_tpp = NULL;
     begin_template_arg_list_traversal(params, tap, &tpp, &tap);
     while (tpp != NULL && tap != NULL) {
       a_symbol_ptr      param_sym = tpp->param_symbol;
@@ -11937,7 +11938,17 @@ TRUE, issue a diagnostic explaining the failure.
           }  /* if */
           auto_param_seen = TRUE;
         }  /* if */
-        if (!template_param_constraint_satisfied(
+        if (constraint_expansion(template_sym, tpp) != NULL) {
+          if (tpp != checked_tpp &&
+              !auto_pack_constraints_satisfied(
+                            template_sym, tpp, params, args, parent_type,
+                            diagnose ? &diag_pos : NULL,
+                            /*only_if_empty=*/FALSE)) {
+            result = FALSE;
+            break;
+          }  /* if */
+          checked_tpp = tpp;
+        } else if (!template_param_constraint_satisfied(
                                           tp, tap->variant.type, args, params,
                                           parent_type,
                                           diagnose ? &diag_pos : NULL)) {
@@ -11947,6 +11958,13 @@ TRUE, issue a diagnostic explaining the failure.
       }  /* if */
       advance_to_next_template_arg(&tpp, &tap);
     }  /* while */
+    for (tpp = params; result && tpp != NULL; tpp = tpp->next) {
+      result = auto_pack_constraints_satisfied(
+                        template_sym, tpp, params, args,
+                        template_sym->is_class_member ?
+                            sym_parent_class(template_sym) : NULL,
+                        diagnose ? &diag_pos : NULL, /*only_if_empty=*/TRUE);
+    }  /* for */
   }  /* if */
   if (!result) {
     /* Nothing more to check. */

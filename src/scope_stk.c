@@ -14589,6 +14589,96 @@ that list to pedp.
 }  /* extract_pack_references_for_context */
 
 
+void take_constraint_packs(a_decl_parse_state const *func_dps)
+/*
+The "..." of an "auto" parameter with a type constraint has been
+reached, in the first scan of the function func_dps.  Take the packs in the
+constraint for expanded by it, if they are ones that
+push_constraint_element can give the elements of: template parameters of
+the function, or of the classes around it.  They are forgotten rather than
+recorded: the function is about to be scanned again, and what the first scan
+records may stay (if it has a list of template parameters of its own).
+*/
+{
+  a_pack_reference_ptr         *p_prp, *p_first, prp;
+  a_token_sequence_number      first_token;
+
+  if (func_dps == NULL || func_dps->is_lambda ||
+      (func_dps->dso_flags & DSO_FRIEND) != 0 ||
+      !any_packs_referenced_in_curr_context() ||
+      pack_expansion_stack->instantiation_descr != NULL) {
+    return;
+  }  /* if */
+  first_token = pack_expansion_stack->expansion_descr->first_token;
+  p_first = &get_scope_for_pack_references()->packs_referenced;
+  while (*p_first != NULL && (*p_first)->token_sequence_number < first_token) {
+    p_first = &(*p_first)->next;
+  }  /* while */
+  for (p_prp = p_first; *p_prp != NULL; p_prp = &(*p_prp)->next) {
+    if ((*p_prp)->kind != prk_template_param) return;
+  }  /* for */
+  prp = *p_first;
+  *p_first = NULL;
+  free_list_of_pack_references(prp);
+  pack_expansion_stack->contains_pack_reference = FALSE;
+}  /* take_constraint_packs */
+
+
+a_pack_expansion_stack_entry_ptr push_constraint_element(
+                                    a_pack_expansion_descr_ptr  pedp,
+                                    a_subst_pairs_array const   &subst_pairs,
+                                    uint32_t                    index,
+                                    uint32_t                    count)
+/*
+Make the packs of the expansion pedp stand for their elements number
+"index" in the substitutions to come.  Return the entry that
+abandon_potential_pack_expansion_context is to remove, or NULL if one of the
+packs does not have "count" elements ("index" may then be "count", to check
+just that).
+*/
+{
+  a_pack_expansion_stack_entry_ptr  pesep;
+  a_pack_reference_ptr              prp, list = NULL, *p_end = &list;
+  a_boolean                         match = TRUE;
+
+  for (prp = pedp->packs_referenced; match && prp != NULL; prp = prp->next) {
+    a_template_arg_ptr    element = NULL;
+    a_template_param_ptr  param = NULL;
+    uint32_t              n = 0;
+    check_assertion(prp->kind == prk_template_param);
+    for (size_t i = 0; i < subst_pairs.length() && param == NULL; ++i) {
+      a_template_param_ptr  tpp;
+      a_template_arg_ptr    tap;
+      begin_template_arg_list_traversal(subst_pairs[i].params,
+                                        subst_pairs[i].args, &tpp, &tap);
+      for (; tap != NULL && tpp != NULL; advance_to_next_template_arg(&tpp, &tap)) {
+        if (tpp->param_symbol->token_sequence_number ==
+                                         prp->symbol->token_sequence_number) {
+          if (n == index) element = tap;
+          param = tpp;
+          ++n;
+        }  /* if */
+      }  /* for */
+    }  /* for */
+    match = n == count;
+    *p_end = copy_pack_reference(prp);
+    (*p_end)->curr_argument.template_arg = element;
+    (*p_end)->template_param = param;
+    p_end = &(*p_end)->next;
+  }  /* for */
+  if (!match) {
+    free_list_of_pack_references(list);
+    return NULL;
+  }  /* if */
+  pesep = push_pack_expansion_stack();
+  pesep->is_rescan = TRUE;
+  pesep->expansion_descr = pedp;
+  pesep->instantiation_descr = alloc_pack_instantiation_descr();
+  pesep->instantiation_descr->pack_status = list;
+  return pesep;
+}  /* push_constraint_element */
+
+
 static void issue_pack_not_expanded_diagnostics(a_pack_reference_ptr	prp)
 /*
 Issue diagnostics for each element of the pack reference list pointed to

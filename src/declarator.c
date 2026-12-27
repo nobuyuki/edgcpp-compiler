@@ -7370,6 +7370,9 @@ and record it in *dps.  Also update positions in decl_pos_block.
 }  /* cache_struct_bindings_list */
 
 
+extern void take_constraint_packs(
+                                    a_decl_parse_state const *func_dps);
+
 static void r_declarator(
                   a_decl_flag_set                  input_flags,
                   a_decl_flag_set                  *output_flags,
@@ -7807,6 +7810,9 @@ etc.).
         if (((input_flags & DI_IS_TEMPLATE_PARAM_DECL) != 0 &&
              (input_flags & DI_IS_TEMPLATE_PARAM_PACK_EXPANSION) == 0) ||
             (state->variant.auto_params != NULL)) {
+          if (state->variant.auto_params != NULL) {
+            take_constraint_packs(state->assoc_func_decl_state);
+          }  /* if */
           (void)get_token();
         } else {
           record_pack_expansion_ellipsis();
