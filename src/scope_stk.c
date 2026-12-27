@@ -13072,16 +13072,72 @@ template parameters may still be present in the result).
     /* Look for a generic lambda prototype instantiation and, if found, look
        for an enclosing instantiation scope. */
     if (scope_is(ssep, sck_template_instantiation)) {
-      if (lambda_found) {
+      if (ssep->is_generic_lambda && ssep->in_prototype_instantiation) {
+        lambda_found = TRUE;  /* It may be in another one. */
+      } else if (lambda_found) {
         result = !ssep->in_prototype_instantiation;
         break;
-      } else if (ssep->is_generic_lambda && ssep->in_prototype_instantiation) {
-        lambda_found = TRUE;
       }  /* if */
     }  /* if */
   }  /* for */
   return result;
 }  /* in_generic_lambda_in_real_instantiation */
+
+
+static a_boolean uses_instantiated_pack(a_pack_expansion_descr_ptr pedp)
+/*
+Return TRUE if one of the packs referenced by pedp has its elements: it is of
+a template that is being instantiated with real arguments, or a parameter of
+a generic lambda in its prototype instantiation that expands such a pack.  If
+the generic lambda is not in another one, the enclosing packs all do.
+*/
+{
+  a_pack_reference_ptr      prp;
+  a_scope_stack_entry_ptr   ssep;
+  a_template_nesting_depth  real_instantiation_depth = NO_NESTING_DEPTH;
+  int                       lambda_count = 0;
+
+  for (ssep = &scope_stack_top(); ssep != NULL;
+       ssep = previous_scope_of(ssep)) {
+    if (scope_is(ssep, sck_template_instantiation)) {
+      if (!ssep->in_prototype_instantiation &&
+          !ssep->in_nonreal_instantiation) {
+        ++real_instantiation_depth;
+      } else if (ssep->is_generic_lambda) {
+        ++lambda_count;
+      }  /* if */
+    }  /* if */
+  }  /* for */
+  if (lambda_count < 2) return TRUE;
+  for (prp = pedp->packs_referenced; prp != NULL; prp = prp->next) {
+    if (prp->kind == prk_template_param) {
+      if (prp->coordinates->depth <= real_instantiation_depth) return TRUE;
+    } else if (prp->kind == prk_variable || prp->kind == prk_binding) {
+      uint32_t  scopes_to_skip = prp->function_or_block_scopes_to_skip;
+      ssep = &scope_stack_top();
+      for (; ssep != NULL; ssep = previous_scope_of(ssep)) {
+        if ((scope_is(ssep, sck_function) || scope_is(ssep, sck_block)) &&
+            scopes_to_skip-- == 0) {
+          break;
+        }  /* if */
+      }  /* for */
+      while (ssep != NULL && !scope_is(ssep, sck_template_instantiation)) {
+        ssep = previous_scope_of(ssep);
+      }  /* while */
+      if (ssep != NULL && !ssep->in_prototype_instantiation) return TRUE;
+      if (prp->kind == prk_variable) {
+        uint32_t        elements;
+        a_variable_ptr  vp = find_variable_for_pack(prp, &elements);
+        if (vp == NULL || !vp->variant.assoc_param_type->is_parameter_pack) {
+          return TRUE;
+        }  /* if */
+      }  /* if */
+    } else {
+      return TRUE;
+    }  /* if */
+  }  /* for */
+  return FALSE;
+}  /* uses_instantiated_pack */
 
 
 static a_pack_instantiation_descr_ptr create_pack_instantiation_descr(
@@ -14050,7 +14106,8 @@ that *p_pedp is set even when FALSE is returned.
                is_alias_prototype_in_real_instantiation()) {
       result = TRUE;
     } else if (pedp->uses_any_enclosing_packs &&
-               in_generic_lambda_in_real_instantiation()) {
+               in_generic_lambda_in_real_instantiation() &&
+               uses_instantiated_pack(pedp)) {
       result = TRUE;
     } else if (pedp->uses_only_enclosing_packs) {
       a_pack_reference_ptr      prp;
