@@ -9822,15 +9822,17 @@ in alep.  The caller is responsible for freeing the created argument list.
   *alep = NULL;
   if (sp->variant.routine.this_param_variable != NULL) {
     var_expr = var_rvalue_expr(sp->variant.routine.this_param_variable);
-    make_expression_operand(var_expr, &arg_operand);
+    var_expr = add_indirection_to_node(var_expr);
+    make_lvalue_or_rvalue_expression_operand(var_expr, &arg_operand);
     *alep = alloc_arg_list_elem_for_operand(&arg_operand);
     next_alep = &(*alep)->next;
   }  /* if */
   for (rout_param_var = sp->variant.routine.parameters;
        rout_param_var != NULL; rout_param_var = rout_param_var->next) {
-    var_expr = var_rvalue_expr(rout_param_var);
-    if (is_reference_type(var_expr->type)) {
-      var_expr = add_ref_indirection_to_node(var_expr);
+    if (is_any_reference_type(rout_param_var->type)) {
+      var_expr = add_ref_indirection_to_node(var_rvalue_expr(rout_param_var));
+    } else {
+      var_expr = var_lvalue_expr(rout_param_var);
     }  /* if */
     make_lvalue_or_rvalue_expression_operand(var_expr, &arg_operand);
     *next_alep = alloc_arg_list_elem_for_operand(&arg_operand);
@@ -9870,6 +9872,7 @@ member functions), or the default constructor.
                         /*fill_in_dtor=*/FALSE,
                         /*elision_allowed=*/FALSE,
                         /*is_custom_ms_attr_arg_list=*/FALSE,
+                        CCO_DIRECT_INITIALIZATION |
                         CCO_INITIALIZING_VARIABLE,
                         (a_rescan_control_block*)NULL,
                         /*arg_list_supplied=*/TRUE,
