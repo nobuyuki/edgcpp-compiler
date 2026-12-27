@@ -11296,8 +11296,15 @@ type (which has already been diagnosed).
       a_byte        *function_name_f_bytes = obj_storage +
                                                         function_name_f_offset;
       if (use_current_function) {
-        do_constexpr_write_source_function(ips, function_name_f_bytes,
-                                           p_result);
+        if (gpp_mode && !clang_mode) {
+          do_constexpr_write_cstring(
+              ips, get_string_for_function_name(tok_pretty_function_name,
+                                                /*include_quote=*/FALSE),
+              function_name_f_bytes, p_result);
+        } else {
+          do_constexpr_write_source_function(ips, function_name_f_bytes,
+                                             p_result);
+        }  /* if */
       } else {
         do_constexpr_write_cstring(ips, "", function_name_f_bytes, p_result);
       }  /* if */
