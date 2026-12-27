@@ -23280,6 +23280,24 @@ the temporary.
         adjust_glvalue_type(operand, dest_type);
       }  /* if */
     }  /* if */
+  } else if (mandatory_copy_elision && gpp_mode &&
+             dest_type != NULL && !conversion->is_base_init &&
+             ctor_arg_conversion != NULL &&
+             ctor_arg_conversion->routine != NULL &&
+             special_kind_is(ctor_arg_conversion->routine, sfk_conversion) &&
+             identical_types(
+                il_return_type_of(ctor_arg_conversion->routine->type),
+                dest_type) &&
+             is_copy_constructor(conversion_routine, (a_type_ptr)NULL,
+                                 (a_type_qualifier_set *)NULL,
+                                 /*include_move_ctors=*/TRUE,
+                                 /*is_declarative_context=*/FALSE)) {
+    /* The result of the conversion function is the object: no copy. */
+    a_conv_descr  elided_conversion = *ctor_arg_conversion;
+    elided_conversion.is_explicit_cast = is_explicit_cast;
+    elided_conversion.result_is_a_glvalue = FALSE;
+    user_convert_operand(operand, (a_type_ptr)NULL, &elided_conversion,
+                         (a_conv_descr *)NULL, force_copy_to_temp);
   } else {
     /* Constructor. */
     a_boolean class_bitwise_copy;
