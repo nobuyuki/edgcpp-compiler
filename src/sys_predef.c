@@ -2625,6 +2625,8 @@ to be used for the declarations.
 
   type = alloc_type(tk_enum);
   type->variant.integer.enum_type = TRUE;
+  type->variant.integer.int_kind = (an_integer_kind)ik_unsigned_int;
+  set_type_size(type);
   if (!C_mode()) {
     type->source_corresp.name_linkage = nlk_cplusplus_external;
   }  /* if */
