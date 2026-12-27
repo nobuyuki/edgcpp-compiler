@@ -5407,6 +5407,10 @@ detected, or *err_code == ec_no_error if everything went fine.
   if (!err && !*did_not_fold) {
     /* Build the result pointer constant. */
     copy_constant(constant_1, result);
+    if (constant_is(result, ck_address)) {
+      result->variant.address.subobject_path =
+                  copy_subobject_path(result->variant.address.subobject_path);
+    }  /* if */
     set_pointer_offset(result, offset, &err);
     if (integer_case && !offset_is_signed) {
       /* If this was an unsigned integer operation, overflow is ignored. */
@@ -6788,6 +6792,10 @@ through the usual interface because a field cannot be passed as a constant.
     is_constant = FALSE;
   } else {
     a_subobject_path_ptr  field_path = NULL, *p_field_path = NULL;
+    if (constant_is(result, ck_address)) {
+      result->variant.address.subobject_path =
+                  copy_subobject_path(result->variant.address.subobject_path);
+    }  /* if */
     if (constant_is(result, ck_address)) {
       /* If the field is an inherited member of the class pointed to (possible
          with pointer-to-member operations), apply a base-class cast first. */
