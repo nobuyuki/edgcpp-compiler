@@ -21059,6 +21059,10 @@ For S<T>::N<U>::NN this function returns 2.  For S<T> it returns 1.
   a_template_nesting_depth  result = 0;
 
   do {
+    if (class_type->variant.class_struct_union.is_specialized &&
+        !class_type->variant.class_struct_union.specialized_with_old_syntax) {
+      break;
+    }  /* if */
     a_template_ptr  templ = class_type_supp(class_type)->assoc_template;
     if (templ != NULL && templ->kind == (a_template_kind)templk_class) {
       result += 1;
