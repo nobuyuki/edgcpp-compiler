@@ -4731,6 +4731,51 @@ GNU C++ minimum and maximum operators ("<?" and ">?").
 
 #if C99_IL_EXTENSIONS_SUPPORTED
 
+static a_boolean was_real(a_constant *constant)
+/*
+Whether the complex constant is a real operand, converted.
+*/
+{
+  an_expr_node_ptr  expr = constant->expr;
+  return expr != NULL && is_operation_node(expr) &&
+         node_operator_is(expr, eok_cast) && expr->compiler_generated &&
+         !is_nonreal_floating_type(expr->variant.operation.operands->type);
+}  /* was_real */
+
+
+static void real_operand(char                      op,
+                                a_float_kind              kind,
+                                a_constant                *constant_1,
+                                a_constant                *constant_2,
+                                an_internal_complex_value *cx1,
+                                an_internal_complex_value *cx2,
+                                an_internal_complex_value *result)
+/*
+Put the result of the operation op in *result if one operand is real.
+*/
+{
+  a_boolean                  first = was_real(constant_1), err, err2;
+  a_boolean                  depends;
+  an_internal_complex_value  value = *result, *z = first ? cx2 : cx1;
+  an_internal_float_value    *r = first ? &cx1->real : &cx2->real;
+
+  if (first == was_real(constant_2) || (first && op == '/')) return;
+  err = err2 = FALSE;
+  if (op == '*') {
+    fp_multiply(kind, r, &z->real, &value.real, &err, &depends);
+    fp_multiply(kind, r, &z->imag, &value.imag, &err2, &depends);
+  } else if (op == '/') {
+    fp_divide(kind, &z->real, r, &value.real, &err, &depends);
+    fp_divide(kind, &z->imag, r, &value.imag, &err2, &depends);
+  } else if (op == '-' && first) {
+    fp_negate(kind, &z->imag, &value.imag, &err, &depends);
+  } else {
+    value.imag = z->imag;
+  }  /* if */
+  if (!err && !err2) *result = value;
+}  /* real_operand */
+
+
 static void do_xadd(a_constant        *constant_1,
 		    a_constant        *constant_2,
 		    a_constant        *result,
@@ -4754,6 +4799,8 @@ Do the addition operation on all types of complex.
   set_constant_kind(result, (a_constant_repr_kind)ck_complex);
   cx_add(float_kind, &cx1, &cx2,
          result->variant.complex_value, &err, depends_on_fp_mode);
+  real_operand('+', float_kind, constant_1, constant_2, &cx1, &cx2,
+                      result->variant.complex_value);
   if (err) {
     *err_code = ec_bad_complex_operation_result;
     *err_severity = es_error;
@@ -4788,6 +4835,8 @@ Do the subtraction operation on all types of complex.
   set_constant_kind(result, (a_constant_repr_kind)ck_complex);
   cx_subtract(float_kind, &cx1, &cx2,
               result->variant.complex_value, &err, depends_on_fp_mode);
+  real_operand('-', float_kind, constant_1, constant_2, &cx1, &cx2,
+                      result->variant.complex_value);
   if (err) {
     *err_code = ec_bad_complex_operation_result;
     *err_severity = es_error;
@@ -4822,6 +4871,8 @@ Do the multiplication operation on all types of complex.
   set_constant_kind(result, (a_constant_repr_kind)ck_complex);
   cx_multiply(float_kind, &cx1, &cx2,
               result->variant.complex_value, &err, depends_on_fp_mode);
+  real_operand('*', float_kind, constant_1, constant_2, &cx1, &cx2,
+                      result->variant.complex_value);
   if (err) {
     *err_code = ec_bad_complex_operation_result;
     *err_severity = es_error;
@@ -4923,6 +4974,9 @@ Do the division operation on all types of complex.
     }  /* if */
   }  /* if */
 
+  if (*err_code == ec_no_error)
+  real_operand('/', float_kind, constant_1, constant_2, &cx1, &cx2,
+                      result->variant.complex_value);
 #if DEBUG
   db_binary_operation("x/", constant_1, constant_2, result, *err_code);
 #endif /* DEBUG */
