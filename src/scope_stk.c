@@ -6368,6 +6368,17 @@ class to be defined.
     /* Update the depth of the innermost instantiation scope so that it points
        to the namespace that is the parent of the template being
        instantiated. */
+    for (ssep = &scope_stack[depth_scope_stack];
+         ssep != NULL && scope_depth_of(ssep) > orig_depth;
+         ssep = previous_scope_of(ssep)) {
+      an_active_using_directive_ptr  audp = ssep->active_using_directives;
+      if (!scope_is(ssep, sck_function) && !scope_is(ssep, sck_block)) continue;
+      for (; audp != NULL; audp = audp->next) {
+        audp->scope_depth_at_which_using_directive_applies =
+            determine_scope_at_which_using_directive_applies(
+                audp->namespace_supplement->symbol, ssep);
+      }  /* for */
+    }  /* for */
     ssep = &scope_stack[depth_scope_stack];
     depth_innermost_namespace_scope =
          ssep->depth_innermost_namespace_scope = new_innermost_namespace_scope;
