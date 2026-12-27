@@ -9995,6 +9995,7 @@ or NULL if no appropriate symbol could be found.
   if (new_sym != NULL) {
     an_arg_list_elem_ptr     alep;
     an_arg_match_summary_ptr arg_match_list;
+    a_boolean                unknown_dependent_function = FALSE;
     new_sym = fundamental_symbol_of(new_sym);
     get_coroutine_parameter_variables(coroutine, &alep);
     size_t_arg_alep->next = alep;
@@ -10025,7 +10026,7 @@ or NULL if no appropriate symbol could be found.
                                          NO_TOKEN_SEQUENCE_NUMBER,
                                          /*single_function=*/NULL,
                                          /*init_list_ctor_case=*/NULL,
-                                         /*unknown_dependent_function=*/NULL,
+                                         &unknown_dependent_function,
                                          /*found_through_adl=*/NULL,
                                          /*surrogate_function_conv_sym=*/NULL,
                                          &arg_match_list);
@@ -10054,6 +10055,7 @@ or NULL if no appropriate symbol could be found.
       pos_error(ec_no_nothrow_global_new_for_coroutine, pos);
     }  /* if */
   }  /* if */
+  if (new_sym != NULL) new_sym = fundamental_symbol_of(new_sym);
   if (new_sym != NULL) {
     record_symbol_reference(SRK_REFERENCE, new_sym, pos,
                             /*update_il_entry=*/FALSE);
