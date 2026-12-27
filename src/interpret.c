@@ -25092,6 +25092,134 @@ storage within the given complete object).  Otherwise, return FALSE and update
                                             complete_object);
       break;
 #endif /* C99_IL_EXTENSIONS_SUPPORTED */
+#if GNU_VECTOR_TYPES_ALLOWED
+    case bok_builtin_shuffle:
+    case bok_builtin_shufflevector:
+    case bok_builtin_convertvector:
+      { an_expr_node_ptr  arg, args = expr->variant.builtin_operation.operands;
+        a_type_ptr        rtp = skip_typerefs(expr->type), etp, stp;
+        a_byte            *vals[3] = { NULL, NULL, NULL }, *src, *dst;
+        a_targ_size_t     lens[3] = { 0, 0, 0 }, k, n_elems;
+        a_byte_count      esize, ssize, n_bytes;
+        int               n = 0, n_vectors;
+        a_boolean         is_convert, is_shuffle;
+        a_boolean         ovfl = FALSE, err = FALSE, on_mode = FALSE;
+        a_host_large_integer  idx;
+        is_convert = expr->variant.builtin_operation.kind ==
+                          (a_builtin_operation_kind)bok_builtin_convertvector;
+        is_shuffle = expr->variant.builtin_operation.kind ==
+                                (a_builtin_operation_kind)bok_builtin_shuffle;
+        n_vectors = is_convert ? 1 : is_shuffle ? 3 : 2;
+        if (!type_is(rtp, tk_vector)) goto not_interpreted;
+        for (arg = args; result && arg != NULL && n < n_vectors;
+             arg = arg->next, ++n) {
+          a_type_ptr  atp = skip_typerefs(arg->type);
+          if (!type_is(atp, tk_vector)) goto not_interpreted;
+          lens[n] = num_vector_elements(atp);
+          n_bytes = expr_result_size(ips, arg, atp, &result);
+          if (!result) break;
+          do_host_alignment(&n_bytes);
+          if (!alloc_complete_object(ips, n_bytes, atp, vals[n]) ||
+              !do_constexpr_expression(ips, arg, vals[n], vals[n])) {
+            result = FALSE;
+          }  /* if */
+        }  /* for */
+        if (!result) break;
+        etp = skip_typerefs(rtp->variant.vector.element_type);
+        esize = value_bytes_for_type(ips, etp, &result);
+        stp = skip_typerefs(skip_typerefs(args->type)
+                                                ->variant.vector.element_type);
+        ssize = value_bytes_for_type(ips, stp, &result);
+        n_elems = num_vector_elements(rtp);
+        dst = result_storage;
+        for (k = 0; result && k < n_elems; ++k, dst += esize) {
+          if (is_convert) {
+            a_boolean  to_int = type_is(etp, tk_integer);
+            src = vals[0] + k*ssize;
+            if (type_is(stp, tk_integer) && to_int) {
+              *(an_integer_value*)dst = *(an_integer_value*)src;
+              trim_integer_value_to_type((an_integer_value*)dst, etp);
+              if (int_type_is_signed(etp) && etp->size * targ_char_bit < BITS_IN_AN_INTEGER_VALUE) {
+                sign_extend_integer_value(
+                             (an_integer_value*)dst,
+                             (size_t)(etp->size * targ_char_bit));
+              }  /* if */
+            } else if (type_is(stp, tk_integer) && type_is(etp, tk_float)) {
+              conv_integer_value_to_float((an_integer_value*)src,
+                                          int_type_is_signed(stp),
+                                          fp_value(dst),
+                                          etp->variant.float_kind, &err);
+            } else if (type_is(stp, tk_float) && type_is(etp, tk_float)) {
+              fp_change_kind(fp_value(src), stp->variant.float_kind,
+                             fp_value(dst), etp->variant.float_kind,
+                             &err, &on_mode);
+            } else if (type_is(stp, tk_float) && to_int) {
+              if (!conv_float_value_to_int_value(
+                                         fp_value(src),
+                                         stp->variant.float_kind,
+                                         (an_integer_value*)dst,
+                                         int_type_is_signed(etp), &on_mode)) {
+                err = TRUE;
+              } else {
+                an_integer_value  whole = *(an_integer_value*)dst;
+                trim_integer_value_to_type((an_integer_value*)dst, etp);
+                if (int_type_is_signed(etp) && etp->size * targ_char_bit < BITS_IN_AN_INTEGER_VALUE) {
+                  sign_extend_integer_value(
+                               (an_integer_value*)dst,
+                               (size_t)(etp->size * targ_char_bit));
+                }  /* if */
+                if (cmp_integer_values((an_integer_value*)dst,
+                                       int_type_is_signed(etp), &whole,
+                                       int_type_is_signed(etp)) != 0) {
+                  err = TRUE;
+                }  /* if */
+              }  /* if */
+            } else {
+              goto not_interpreted;
+            }  /* if */
+            if (err) goto not_interpreted;
+            continue;
+          }  /* if */
+          if (is_shuffle) {
+            /* The last operand is the mask; its elements count modulo the
+               number of the elements to choose from. */
+            an_expr_node_ptr  mask = n == 3 ? args->next->next : args->next;
+            a_type_ptr        mtp = skip_typerefs(skip_typerefs(mask->type)
+                                                ->variant.vector.element_type);
+            a_byte_count      msize = value_bytes_for_type(ips, mtp, &result);
+            if (!result) break;
+            get_int_val_from(vals[n-1] + k*(a_targ_size_t)msize, mtp, idx, ovfl);
+            idx &= (a_host_large_integer)(lens[0]*(a_targ_size_t)(n-1) - 1);
+          } else {
+            if (arg == NULL) goto not_interpreted;
+            if (!node_is(arg, enk_constant) ||
+                !constant_is(node_constant(arg), ck_integer)) {
+              goto not_interpreted;
+            }  /* if */
+            idx = value_of_integer_constant(node_constant(arg), &ovfl);
+            arg = arg->next;
+          }  /* if */
+          if (ovfl || idx < 0) goto not_interpreted;
+          if (idx < (a_host_large_integer)lens[0]) {
+            src = vals[0] + idx*esize;
+          } else {
+            idx -= (a_host_large_integer)lens[0];
+            if (idx >= (a_host_large_integer)lens[1]) goto not_interpreted;
+            src = vals[1] + idx*esize;
+          }  /* if */
+          (void)memcpy(dst, src, size_t_arg(esize));
+        }  /* for */
+        if (result) {
+          mark_subobject_initialized(result_storage, complete_object);
+        }  /* if */
+      }
+      break;
+    not_interpreted:
+      do_constexpr_fail(result);
+      info_with_pos(ec_constexpr_expression_cannot_be_interpreted,
+                    &expr->position, ips);
+      break;
+#endif /* GNU_VECTOR_TYPES_ALLOWED */
     case bok_builtin_addressof:
       { an_expr_node_ptr  opnd1 = expr->variant.builtin_operation.operands;
         if (opnd1->is_lvalue || opnd1->is_xvalue) {
