@@ -7916,6 +7916,12 @@ attributes in C mode).
   /* New symbol points to the new routine and vice versa. */
   new_sym->variant.routine.ptr = target_routine;
   set_source_corresp(&target_routine->source_corresp, new_sym);
+  if (representative->is_constexpr) {
+    target_routine->is_constexpr = TRUE;
+    target_routine->is_declared_constexpr =
+                        representative->is_declared_constexpr;
+    target_routine->is_consteval = representative->is_consteval;
+  }  /* if */
   /* Copy storage class and linkage. */
   target_routine->storage_class = representative->storage_class;
   target_routine->source_corresp.name_linkage =

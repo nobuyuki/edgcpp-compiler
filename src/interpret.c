@@ -1,3 +1,15 @@
+#define take_defined_target_version(callee) \
+  if (!callee->defined && has_gnu_routine_supp(callee) && \
+      gnu_routine_supp(callee)->is_representative) { \
+    a_routine_list_entry_ptr version = \
+      gnu_routine_supp(callee)->mv_info.representative.targeted_versions; \
+    for (; version != NULL; version = version->next) { \
+      if (version->routine->defined) { \
+        callee = version->routine; \
+        break; \
+      } \
+    } \
+  }
 /*
 Part of the EDG Compiler Project, under the Apache License v2.0 with LLVM
 Exceptions.
@@ -23290,6 +23302,7 @@ callee; the iwp_1st_resume visit completes the call in the latter case.
       do_constexpr_fail(result);
       goto done;
     }  /* if */
+    take_defined_target_version(callee);
     if (!callee->defined) {
       /* Attempt to instantiate the callee if possible. */
       if (callee->routine_fixup != NULL) {
@@ -23586,6 +23599,7 @@ after the constructor body has been interpreted.
     do_constexpr_fail(result);
     goto done;
   }  /* if */
+    take_defined_target_version(callee);
   if (!callee->defined) {
     if (has_routine_definition_from_module(callee)) {
       /* The definition was stored in a module file. */
@@ -24150,6 +24164,7 @@ the iwp_1st_resume visit destroys the subobjects and undoes that mapping.
     do_constexpr_fail(result);
     goto done;
   }  /* if */
+    take_defined_target_version(callee);
   if (!callee->defined) {
     set_instance_required(symbol_for(callee), TRUE, SIR_CONSTANT_CONTEXT);
   }  /* if */
