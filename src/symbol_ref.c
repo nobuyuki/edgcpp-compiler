@@ -235,6 +235,8 @@ Set the "value_has_been_set" flag of the variable symbol pointed to by sym.
 }  /* mark_variable_value_set */
 
 
+a_boolean evaluated_reference = FALSE;
+
 static void mark_static_data_member_value_set(a_symbol_ptr  sym)
 /*
 Set the "value_has_been_set" flag of the static data member symbol pointed to
@@ -2491,7 +2493,7 @@ IL entry in place of whatever is pointed to by the symbol.
           /* Don't instantiate things in default arguments.  They get
              instantiated if the default argument is actually used. */
           !(kind & SRK_DEFAULT_ARG_EXPR) &&
-          !(gpp_mode && !clang_mode &&
+          !(gpp_mode && !clang_mode && !evaluated_reference &&
             !(kind & (SRK_ADDRESS_TAKEN | SRK_USE | SRK_MODIFICATION)))) {
         /* If we are marking a template static data member as referenced, also
            set its instantiation required flag. */

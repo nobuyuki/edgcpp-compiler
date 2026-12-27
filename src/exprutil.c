@@ -389,6 +389,8 @@ Free the reference entry pointed to by rep.
 }  /* free_ref_entry */
 
 
+extern a_boolean evaluated_reference;
+
 static void record_reference(a_ref_entry_ptr rep)
 /*
 Record the symbol reference described by the reference entry rep.
@@ -396,9 +398,12 @@ Record the symbol reference described by the reference entry rep.
 {
   /* Do not record the reference if it has already been recorded. */
   if (!rep->already_recorded) {
+    evaluated_reference =
+              expr_stack != NULL && expr_stack->potentially_evaluated;
     record_symbol_reference_full(rep->kind, rep->symbol, &rep->position,
                                  /*update_il_entry=*/TRUE,
                                  rep->specific_il_entry);
+    evaluated_reference = FALSE;
     rep->already_recorded = TRUE;
   }  /* if */
 }  /* record_reference */
@@ -6808,6 +6813,15 @@ This is only used in C++, for some strange cases.
 {
   /* The references in the operand aren't real references. */
   change_ref_kinds(operand->ref_entries_list, SRK_REFERENCE);
+  for (a_ref_entry_ptr rep = operand->ref_entries_list;
+       rep != NULL; rep = rep->next_operand_ref) {
+    if (!rep->already_recorded) {
+      record_symbol_reference_full(rep->kind, rep->symbol, &rep->position,
+                                   /*update_il_entry=*/TRUE,
+                                   rep->specific_il_entry);
+      rep->already_recorded = TRUE;
+    }  /* if */
+  }  /* for */
   if (is_expression_operand(operand)) {
     /* If the operand contains destructible entities, remove the
        destructions from the object lifetime lists. */
