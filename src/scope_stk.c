@@ -14888,6 +14888,22 @@ effect and returns NULL.
         pesep = NULL;
       }  /* if */
     } else {
+      if (pedp->ellipsis_seen &&
+          in_generic_lambda_in_real_instantiation()) {
+        a_scope_stack_entry_ptr  ref_ssep = get_scope_for_pack_references();
+        a_pack_reference_ptr     *p_prp = &ref_ssep->packs_referenced;
+        while (*p_prp != NULL) {
+          a_pack_reference_ptr  prp = *p_prp;
+          if (prp->token_sequence_number >= pedp->first_token &&
+              prp->token_sequence_number <= pedp->last_token) {
+            *p_prp = prp->next;
+            prp->next = NULL;
+            free_list_of_pack_references(prp);
+          } else {
+            p_prp = &prp->next;
+          }  /* if */
+        }  /* while */
+      }  /* if */
       /* Look for a pack expansion descriptor for this argument that should
          be inherited from an enclosing template declaration context. */
       result_pedp = get_curr_pack_expansion_descr_for_param(pesep);
@@ -15206,6 +15222,14 @@ enclosing context.
     a_pack_expansion_stack_entry_ptr	pesep = pack_expansion_stack;
     result = pesep->expansion_descr->packs_referenced != NULL ||
              pesep->contains_pack_reference;
+    if (!result && pesep->instantiation_descr == NULL) {
+      a_pack_reference_ptr  prp;
+      prp = get_scope_for_pack_references()->packs_referenced;
+      for (; prp != NULL && !result; prp = prp->next) {
+        result = prp->token_sequence_number >=
+                                          pesep->expansion_descr->first_token;
+      }  /* for */
+    }  /* if */
   }  /* if */
   return result;
 }  /* any_packs_referenced_in_curr_context */
