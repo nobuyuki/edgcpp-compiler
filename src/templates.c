@@ -19690,6 +19690,18 @@ from template declaration processing, and is NULL otherwise.
       if (sym != proto_sym) {
         instantiate_exception_spec_if_needed(proto_sym);
       }  /* if */
+      if (sym == proto_sym && !tssp->is_specific_definition &&
+          tssp->variant.function.prototype_friend_symbol != NULL) {
+        a_symbol_ptr  friend_sym =
+                         tssp->variant.function.prototype_friend_symbol;
+        a_template_symbol_supplement_ptr  friend_tssp =
+                                template_supplement_for_symbol(friend_sym);
+        if (friend_sym != template_sym &&
+            friend_tssp->variant.function.routine != NULL) {
+          instantiate_exception_spec_if_needed(
+                       symbol_for(friend_tssp->variant.function.routine));
+        }  /* if */
+      }  /* if */
     }  /* if */
     tssp->variant.function.exception_spec_prototype_instantiation_done = TRUE;
     if (rp->is_prototype_instantiation && rp != proto_rout) {

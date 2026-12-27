@@ -1923,7 +1923,27 @@ actually declares a function, member function, or function template).
            functions and the like. */
         may_cache = TRUE;
       }  /* if */
-      scan_noexcept_arg(esp, may_cache, dps, func_info);
+      if (!may_cache && is_top_level_declarator && esp != NULL &&
+          (dps->dso_flags & DSO_FRIEND) != 0 && dps->sym == NULL &&
+          is_real_instantiation_context() &&
+          scope_is(&scope_stack_top(), sck_func_prototype) &&
+          scope_is(&scope_stack_top()-1, sck_template_instantiation) &&
+          (&scope_stack_top()-1)->template_sym != NULL &&
+          symbol_is((&scope_stack_top()-1)->template_sym,
+                    sk_function_template)) {
+        /* An instance of a friend function template.  As for a member
+           template (see tok_removed_expr in scan_noexcept_arg), the argument
+           is instantiated when needed. */
+        a_token_set_array  stop_tokens;
+        clear_token_set_array(stop_tokens);
+        incr_token_set_array_element(stop_tokens, tok_rparen);
+        incr_token_set_array_element(stop_tokens, tok_semicolon);
+        flush_tokens_with_stop_tokens_and_warning_flag(
+                                      stop_tokens, /*suppress_warning=*/TRUE);
+        esp->arg_cached = TRUE;
+      } else {
+        scan_noexcept_arg(esp, may_cache, dps, func_info);
+      }  /* if */
       goto finish_list;
     } else if (curr_token == tok_rparen) {
       /* Case is "throw ()" -- which means "no exception will be thrown by
