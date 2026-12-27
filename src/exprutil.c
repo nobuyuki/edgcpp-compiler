@@ -26748,6 +26748,7 @@ Return TRUE if the given constraint tests are equivalent.
     result = equiv_template_arg_lists(
                                  ct1.template_arg_list, ct2.template_arg_list,
                                  (ETA_EXACT_MATCH_REQUIRED |
+                                  ETA_IS_VARIADIC |
                                   ETA_EXACT_DECLTYPE_EXPR_MATCH_REQUIRED));
   }  /* if */
   return result;
