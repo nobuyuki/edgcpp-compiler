@@ -27035,6 +27035,12 @@ p_fatal and p_copy_error are NULL by default.
     p_fatal = &fatal;
   }  /* if */
   constraint = skip_parens(constraint);
+  while (is_operation_node(constraint) &&
+         node_operator_is(constraint, eok_cast) &&
+         constraint->compiler_generated &&
+         constraint->type == type_of_unknown_templ_param_nontype) {
+    constraint = skip_parens(constraint->variant.operation.operands);
+  }  /* while */
   if (node_is(constraint, enk_concept_id)) {
     result = is_substituted_concept_satisfied(constraint, subst_pairs,
                                               diag_list, options, ctws_state,
