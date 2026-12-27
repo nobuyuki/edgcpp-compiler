@@ -8640,7 +8640,12 @@ and bound_function_selector are expected to be NULL in that case.
     }  /* if */
     if (C_mode() || routine == NULL) {
       /* Nothing to do. */
-    } else if (routine->trailing_requires_clause != NULL ||
+    } else if ((routine->trailing_requires_clause != NULL &&
+                !(rcblock != NULL &&
+                  !routine->source_corresp.is_class_member &&
+                  symbol_for(routine) != NULL &&
+                  is_simple_function_symbol(symbol_for(routine)) &&
+                  !is_ineligible(symbol_for(routine)))) ||
                (routine_type != NULL &&
                 skip_typerefs(routine_type)->variant.routine.extra_info
                                            ->has_enable_if_attribute)) {
@@ -31254,8 +31259,8 @@ freed by this routine.
              (scanning_source   ? cached_initializer_present() ||
                                                      curr_token != tok_rparen :
               arg_list_supplied ? supplied_arg_list != NULL :
-                                  !(rcblock != NULL &&
-                                    rcblock->argument_list != NULL))) {
+                                  (rcblock != NULL &&
+                                   rcblock->argument_list != NULL))) {
     /* Try parenthesized aggregate initialization (N4868 [dcl.init.general],
        bullet (16.6.2.2)).  Note that that does not include an initializer of
        the form "()", which is value-initialization (N4868 [dcl.init.general],

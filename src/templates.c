@@ -11672,6 +11672,87 @@ is the template of which sym is an instance.
 
 #endif /* MICROSOFT_EXTENSIONS_ALLOWED */
 
+/* The scope of the instance of a friend template, while the clause of
+   the template is checked in it. */
+struct a_friend_clause_scope {
+  a_scope_depth             depth;
+  a_template_decl_info_ptr  decl_info;  /* Its own, or NULL if not changed. */
+  a_friend_clause_scope() : depth(NO_SCOPE_DEPTH), decl_info(NULL) {}
+  void restore() {
+    if (decl_info != NULL) scope_stack[depth].template_decl_info = decl_info;
+    decl_info = NULL;
+  }
+};
+
+
+static a_requires_clause_ptr friend_requires_clause(
+                                a_symbol_ptr           *template_sym,
+                                a_requires_clause_ptr  rcp,
+                                a_boolean              is_trailing_requires_clause,
+                                a_subst_pairs_array    *subst_pairs,
+                                a_friend_clause_scope    *scope)
+/*
+Rcp is a requires clause of the friend function template *template_sym,
+declared in an instance of a class template, for which the instantiation scope
+has been pushed.  If the clause may expand packs of the class together with
+packs of the function (`(... and same<Ts, Us>)`), those of the class are still
+parameters in it, with the coordinates that the parameters of the function have
+too: the one was taken for the other.  So take the clause of the friend as it is
+in the class template itself, set *template_sym to that friend, and add the
+arguments of the class to *subst_pairs.  The scope is made that of the friend
+too, as the packs of the class are looked for in the scope around that of the
+parameters being substituted; *scope is to be restored.  Otherwise, return rcp.
+*/
+{
+  a_template_symbol_supplement_ptr  tssp = template_supplement_for_symbol(*template_sym);
+  a_symbol_ptr                      proto_sym;
+  a_template_symbol_supplement_ptr  proto_tssp;
+  a_requires_clause_ptr             proto_rcp = NULL;
+  a_template_decl_info_ptr          tdip;
+  a_type_ptr                        class_type = NULL;
+
+  if (!symbol_is(*template_sym, sk_function_template) ||
+      (*template_sym)->is_class_member || !tssp->is_variadic ||
+      tssp->variant.function.prototype_friend_symbol == NULL ||
+      tssp->variant.function.prototype_friend_symbol == *template_sym) {
+    return rcp;
+  }  /* if */
+  proto_sym = tssp->variant.function.prototype_friend_symbol;
+  proto_tssp = template_supplement_for_symbol(proto_sym);
+  if (is_trailing_requires_clause) {
+    if (proto_tssp->variant.function.routine != NULL) {
+      proto_rcp = proto_tssp->variant.function.routine->trailing_requires_clause;
+    }  /* if */
+  } else if (templ_decl_of(proto_sym) != NULL) {
+    proto_rcp = templ_decl_of(proto_sym)->constraint.requires_clause;
+  }  /* if */
+  tdip = proto_tssp->variant.function.decl_cache->decl_info;
+  if (proto_rcp == NULL || tdip == NULL || tdip->parameters == NULL) return rcp;
+  /* The class is that of the scope around the one of the template. */
+  for (a_scope_stack_entry_ptr ssep = &scope_stack_top(); ssep != NULL;
+       ssep = previous_scope_of(ssep)) {
+    if (scope_is(ssep, sck_template_instantiation) && ssep->template_sym == *template_sym) {
+      scope->depth = (a_scope_depth)(ssep - scope_stack);
+      ssep = previous_scope_of(ssep);
+      if (ssep != NULL && scope_is(ssep, sck_class_reactivation)) class_type = ssep->assoc_type;
+      break;
+    }  /* if */
+  }  /* for */
+  if (class_type == NULL || is_template_dependent_type(class_type)) return rcp;
+  get_all_class_subst_pairs(class_type, subst_pairs);
+  if (subst_pairs->length() == 0 ||
+      (size_t)nesting_depth_of_template_param(tdip->parameters) !=
+                                                    subst_pairs->length() + 1) {
+    while (subst_pairs->length() != 0) subst_pairs->pop_back();
+    return rcp;
+  }  /* if */
+  *template_sym = proto_sym;
+  scope->decl_info = scope_stack[scope->depth].template_decl_info;
+  scope_stack[scope->depth].template_decl_info = tdip;
+  return proto_rcp;
+}  /* friend_requires_clause */
+
+
 static a_boolean requires_constraint_satisfied(
                             a_symbol_ptr           template_sym,
                             a_requires_clause_ptr  rcp,
@@ -11700,6 +11781,12 @@ is added to the substitution state.
   if (scope_pushed) {
     push_instantiation_scope_for_rescan(template_sym);
   }  /* if */
+  a_friend_clause_scope clause_scope;
+  rcp = friend_requires_clause(&template_sym, rcp,
+                                      is_trailing_requires_clause,
+                                      &subst_pairs, &clause_scope);
+  constraint = rcp->constraint;
+  params = templ_params_of(template_sym);
   clear_diag_list(&diag_list);
   init_ctws_state(&ctws_state);
   if (is_trailing_requires_clause &&
@@ -11754,6 +11841,7 @@ is added to the substitution state.
   }  /* if */
   free_list_of_variadic_param_info(ctws_state.variadic_param_info);
   restore_default_template_params(params, FALSE);
+  clause_scope.restore();
   if (scope_pushed) {
     pop_instantiation_scope_for_rescan();
   }  /* if */
