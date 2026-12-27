@@ -4001,6 +4001,24 @@ indication in *rcblock).
 }  /* scan_parenthesized_initializer_expression */
 
 
+static a_boolean never_callable(an_operand *operand)
+/*
+Whether operand is a value of a nonclass type that is no function and
+points to none, and there are arguments (that may be dependent).
+*/
+{
+  a_type_ptr  type = operand->type;
+
+  if (!gpp_mode || is_error_operand(operand)) return FALSE;
+  if (curr_token == tok_lparen && next_token() == tok_rparen) return FALSE;
+  if (is_any_reference_type(type)) type = type_pointed_to(type);
+  if (is_template_dependent_type(type)) return FALSE;
+  if (is_pointer_type(type)) return !is_function_type(type_pointed_to(type));
+  if (is_ptr_to_member_type(type)) return !operand->bound_function;
+  return is_arithmetic_or_enum_type(type);
+}  /* never_callable */
+
+
 void scan_ctor_arguments(a_symbol_ptr             constructor_sym,
                          a_source_position        *source_pos,
                          a_type_ptr               object_class_type,
@@ -8556,6 +8574,8 @@ and bound_function_selector are expected to be NULL in that case.
     } else if (!C_mode() &&
                is_template_dependent_context() &&
                (is_template_param_type_or_ref_thereto(operand->type) ||
+                (rcblock == NULL &&
+                 never_callable(operand)) ||
                 ((gpp_mode || clang_mode || microsoft_mode) &&
                  is_template_dependent_type(operand->type) &&
                  !stricter_template_checking))) {
@@ -8569,7 +8589,9 @@ and bound_function_selector are expected to be NULL in that case.
       routine_type = NULL;
       prep_generic_operand(operand);
       if ((gpp_mode || clang_mode || microsoft_mode) &&
-          member_of_proto_inst && !stricter_template_checking) {
+          (member_of_proto_inst ||
+           (rcblock == NULL && never_callable(operand))) &&
+          !stricter_template_checking) {
         /* Make the call target opaque. */
         make_template_param_expr_constant_operand(operand);
         operand->type = type_of_unknown_templ_param_nontype;
