@@ -30679,6 +30679,9 @@ previously-scanned braced initializer.
                           /*make_lvalue_temp=*/FALSE,
                           result, (an_init_state*)NULL,
                           (an_arg_match_summary *)NULL);
+    if (is_error_operand(result)) {
+      (void)expr_error_should_be_issued();
+    }  /* if */
   }  /* if */
   expr = expr_node_from_operand(result);
   if (expr != NULL) {
@@ -31243,7 +31246,8 @@ freed by this routine.
       end_position = curr_construct_end_position;
     }  /* if */
 #endif /* EXTRA_SOURCE_POSITIONS_IN_IL */
-  } else if (allow_parenthesized_aggregate_init && parenthesized &&
+  } else if (allow_parenthesized_aggregate_init &&
+             (parenthesized || arg_list_supplied) &&
              is_aggregate_type(type_cast_to) &&
              /* Guard against empty parentheses: */
              (scanning_source   ? cached_initializer_present() ||
@@ -31299,7 +31303,7 @@ freed by this routine.
         supplied_arg_list = NULL;
       }  /* if */
     }  /* if */
-    if (rcblock == NULL) check_closing_paren_after_expr_list();
+    if (scanning_source) check_closing_paren_after_expr_list();
   } else {
     /* Not a constructor case; obeys the same rules as a C-style cast. */
     if (scanning_source) add_matching_stop_token(tok_rparen);
@@ -58243,7 +58247,9 @@ the corresponding __builtin_is_constructible operation.
                   /*force_object_lifetime=*/FALSE,
                   /*suppress_object_lifetime=*/TRUE);
   complete_type_is_needed(dst_type);
-  if (is_array_type(dst_type)) {
+  if (is_array_type(dst_type) &&
+      (args == NULL || !allow_parenthesized_aggregate_init ||
+       is_incomplete_array_type(dst_type))) {
     /* Arrays can sometimes be default constructed. */
     if (args != NULL || is_incomplete_array_type(dst_type)) {
       result = FALSE;
@@ -58294,7 +58300,8 @@ the corresponding __builtin_is_constructible operation.
     expr_stack->suppress_diagnostics = TRUE;
     expr_stack->suppress_constexpr_call_folding = TRUE;
     scope_stack_top().defer_access_checks = FALSE;
-    if (!is_aggregate_or_union_type(dst_type)) {
+    if (!is_aggregate_or_union_type(dst_type) &&
+        !is_array_type(dst_type)) {
       if (arg_list == NULL) {
         /* References require an actual initializer.  Scalar types can be
            default initialized. */
