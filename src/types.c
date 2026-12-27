@@ -14195,7 +14195,10 @@ well as C++ mode.
              (is_vector_type(source_type) || is_vector_type(dest_type))) {
     /* Vector types are convertible to and from other vector types, integer
        types, and enum types, provided the two types have the same size. */
-    if (source_type->size == dest_type->size) {
+    if (is_template_dependent_type(source_type) ||
+        is_template_dependent_type(dest_type)) {
+      okay = TRUE;
+    } else if (source_type->size == dest_type->size) {
       a_boolean  src_is_vec = is_vector_type(source_type);
       a_boolean  dst_is_vec = is_vector_type(dest_type);
       okay = (src_is_vec && dst_is_vec) ||
