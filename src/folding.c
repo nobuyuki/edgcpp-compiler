@@ -11027,16 +11027,45 @@ pseudo_call can be NULL if that information is not needed.
       case bfk_huge_valf:
       case bfk_huge_val:
       case bfk_huge_vall:
+      case bfk_huge_valf16:
+      case bfk_huge_valf32:
+      case bfk_huge_valf64:
+      case bfk_huge_valf128:
+      case bfk_huge_valf32x:
+      case bfk_huge_valf64x:
+      case bfk_huge_valq:
 #if TARG_HAS_IEEE_FLOATING_POINT
       case bfk_nanf:
       case bfk_nan:
       case bfk_nanl:
+      case bfk_nanf16:
+      case bfk_nanf32:
+      case bfk_nanf64:
+      case bfk_nanf128:
+      case bfk_nanf32x:
+      case bfk_nanf64x:
+      case bfk_nanq:
       case bfk_nansf:
       case bfk_nans:
       case bfk_nansl:
+      case bfk_nansf16:
+      case bfk_nansf32:
+      case bfk_nansf64:
+      case bfk_nansf128:
+      case bfk_nansf32x:
+      case bfk_nansf64x:
+      case bfk_nansq:
+      case bfk_nansf16b:
       case bfk_inff:
       case bfk_inf:
       case bfk_infl:
+      case bfk_inff16:
+      case bfk_inff32:
+      case bfk_inff64:
+      case bfk_inff128:
+      case bfk_inff32x:
+      case bfk_inff64x:
+      case bfk_infq:
       case bfk_isnan:
       case bfk_isnanf:
       case bfk_isnanl:
@@ -11591,6 +11620,13 @@ the folding mechanism is used as a way to validate argument values.
       case bfk_huge_valf:
       case bfk_huge_val:
       case bfk_huge_vall:
+      case bfk_huge_valf16:
+      case bfk_huge_valf32:
+      case bfk_huge_valf64:
+      case bfk_huge_valf128:
+      case bfk_huge_valf32x:
+      case bfk_huge_valf64x:
+      case bfk_huge_valq:
         /* A "huge" floating-point value.  (I.e., positive Infinity if
            that is available, or the largest possible value of the
            associated floating-point type.) */
@@ -11605,9 +11641,24 @@ the folding mechanism is used as a way to validate argument values.
       case bfk_nansf:
       case bfk_nans:
       case bfk_nansl:
+      case bfk_nansf16:
+      case bfk_nansf32:
+      case bfk_nansf64:
+      case bfk_nansf128:
+      case bfk_nansf32x:
+      case bfk_nansf64x:
+      case bfk_nansq:
+      case bfk_nansf16b:
       case bfk_nanf:
       case bfk_nan:
       case bfk_nanl:
+      case bfk_nanf16:
+      case bfk_nanf32:
+      case bfk_nanf64:
+      case bfk_nanf128:
+      case bfk_nanf32x:
+      case bfk_nanf64x:
+      case bfk_nanq:
         /* A signaling or non-signaling (i.e., "quiet") Not-a-Number value. */
         { a_constant_ptr scon;
           a_boolean      err = FALSE;
@@ -11619,7 +11670,7 @@ the folding mechanism is used as a way to validate argument values.
             a_boolean               signaling = FALSE;
             if (kind == (a_builtin_function_kind)bfk_nansf ||
                 kind == (a_builtin_function_kind)bfk_nans ||
-                kind == (a_builtin_function_kind)bfk_nansl) {
+                kind == (a_builtin_function_kind)bfk_nansl || kind == (a_builtin_function_kind)bfk_nansf16 || kind == (a_builtin_function_kind)bfk_nansf32 || kind == (a_builtin_function_kind)bfk_nansf64 || kind == (a_builtin_function_kind)bfk_nansf128 || kind == (a_builtin_function_kind)bfk_nansf32x || kind == (a_builtin_function_kind)bfk_nansf64x || kind == (a_builtin_function_kind)bfk_nansq || kind == (a_builtin_function_kind)bfk_nansf16b) {
               signaling = TRUE;
             }  /* if */
             clear_constant(result, (a_constant_repr_kind)ck_float);
@@ -11640,6 +11691,13 @@ the folding mechanism is used as a way to validate argument values.
       case bfk_inff:
       case bfk_inf:
       case bfk_infl:
+      case bfk_inff16:
+      case bfk_inff32:
+      case bfk_inff64:
+      case bfk_inff128:
+      case bfk_inff32x:
+      case bfk_inff64x:
+      case bfk_infq:
         /* A positive infinity value. */
         if (args == NULL && is_floating_type(result_type)) {
           clear_constant(result, (a_constant_repr_kind)ck_float);

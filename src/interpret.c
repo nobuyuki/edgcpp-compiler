@@ -10236,7 +10236,7 @@ expression node and interpreter state.
       if (result) {
         a_type_ptr  result_tp = skip_typerefs(call_node->type);
         a_boolean   signaling = bfk == bfk_nans || bfk == bfk_nansf ||
-                                bfk == bfk_nansl;
+                                bfk == bfk_nansl || bfk == bfk_nansf16 || bfk == bfk_nansf32 || bfk == bfk_nansf64 || bfk == bfk_nansf128 || bfk == bfk_nansf32x || bfk == bfk_nansf64x || bfk == bfk_nansq || bfk == bfk_nansf16b;
         check_assertion(type_is(result_tp, tk_float));
         if (mantissa_str.length() > 1) {
           /* The string specifies the bits that should be used in the mantissa
@@ -12510,9 +12510,24 @@ to FALSE and the reason for the failure is recorded in *ips.
       case bfk_nansf:
       case bfk_nans:
       case bfk_nansl:
+      case bfk_nansf16:
+      case bfk_nansf32:
+      case bfk_nansf64:
+      case bfk_nansf128:
+      case bfk_nansf32x:
+      case bfk_nansf64x:
+      case bfk_nansq:
+      case bfk_nansf16b:
       case bfk_nanf:
       case bfk_nan:
       case bfk_nanl:
+      case bfk_nanf16:
+      case bfk_nanf32:
+      case bfk_nanf64:
+      case bfk_nanf128:
+      case bfk_nanf32x:
+      case bfk_nanf64x:
+      case bfk_nanq:
         /* A signaling or non-signaling (i.e., "quiet") Not-a-Number value. */
         interpreted = TRUE;
         if (args == NULL || args->next != NULL) {
@@ -12532,6 +12547,13 @@ to FALSE and the reason for the failure is recorded in *ips.
       case bfk_inff:
       case bfk_inf:
       case bfk_infl:
+      case bfk_inff16:
+      case bfk_inff32:
+      case bfk_inff64:
+      case bfk_inff128:
+      case bfk_inff32x:
+      case bfk_inff64x:
+      case bfk_infq:
         /* A positive infinity value. */
         interpreted = TRUE;
         if (args != NULL) {

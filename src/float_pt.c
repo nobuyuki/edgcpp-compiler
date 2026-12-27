@@ -1014,7 +1014,7 @@ underflow.  If the conversion can be done, return the result in "result".
     /* Check the resulting value against the _Float16 range limits. */
 #define MAX_FLOAT16_VAL 65504
     float abs_value = (float)fabs(float_temp);
-    if (abs_value > MAX_FLOAT16_VAL ||
+    if ((abs_value >= 65520 && !gnu_mode && is_finite(temp)) ||
         ((EDG_float16_t)abs_value == 0.0 && abs_value != 0.0)) {
       /* The value would overflow or underflow. */
       *err = TRUE;
