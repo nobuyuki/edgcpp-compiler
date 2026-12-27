@@ -18349,6 +18349,17 @@ name.  We do not advance to the token after the decltype in this case.
     /* This call is done late because we need the expression stack to be pushed
        already. */
     make_rescan_operand(rcblock->expr, rcblock, &operand);
+    /* The rescan information taken may be that of a node below. */
+    if (rcblock->expr->extra.rescan_info != NULL &&
+        !is_error_operand(&operand)) {
+      an_operand  *rescan_operand =
+                           &rcblock->expr->extra.rescan_info->saved_operand;
+      if (rescan_operand->is_id_expression) {
+        operand.is_id_expression = TRUE;
+        operand.id_expression_was_parenthesized =
+                              rescan_operand->id_expression_was_parenthesized;
+      }  /* if */
+    }  /* if */
   } else {
 #if GENERATE_SOURCE_SEQUENCE_LISTS
     /* A decltype construct may include embedded statements and declarations if
