@@ -10174,10 +10174,12 @@ and if so, resolve and record the appropriate call.
                                  /*use_nothrow_new=*/alloc_fail_sym != NULL);
   if (new_sym != NULL) {
     cr_desc->new_routine = func_sym_routine(new_sym);
+    if_evaluating_mark_routine_referenced(cr_desc->new_routine);
   }  /* if */
   del_sym = select_coroutine_delete(del_sym, pos);
   if (del_sym != NULL) {
     cr_desc->delete_routine = func_sym_routine(del_sym);
+    if_evaluating_mark_routine_referenced(cr_desc->delete_routine);
   }  /* if */
   if (alloc_fail_sym != NULL) {
     an_operand         operand;
@@ -10186,10 +10188,12 @@ and if so, resolve and record the appropriate call.
     a_type_ptr         rout_type = NULL;
     a_symbol_ptr       sym;
     a_boolean          ambiguous = FALSE;
+    alloc_fail_sym = fundamental_symbol_of(alloc_fail_sym);
+    a_boolean overloaded = symbol_is(alloc_fail_sym, sk_overloaded_function);
     if (symbol_is(alloc_fail_sym, sk_overloaded_function)) {
       alloc_fail_sym = alloc_fail_sym->variant.overloaded_function.symbols;
     }  /* if */
-    for (sym = alloc_fail_sym; sym != NULL; sym = sym->next) {
+    for (sym = alloc_fail_sym; sym != NULL; sym = overloaded ? sym->next : NULL) {
       if (symbol_is(sym, sk_member_function)) {
         rout_type = routine_symbol_type(sym);
         if (!rout_type_supp(rout_type)->has_this_param &&
@@ -10201,6 +10205,7 @@ and if so, resolve and record the appropriate call.
             ambiguous = TRUE;
           } else {
             rout_node = function_rvalue_expr(func_sym_routine(sym));
+            if_evaluating_mark_routine_referenced(func_sym_routine(sym));
           }  /* if */
         }  /* if */
       }  /* if */
