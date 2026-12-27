@@ -21561,6 +21561,12 @@ options is a set of substitution options.
       }
       break;
     case enk_requires:
+      a_boolean  requires_value;
+      if (requires_in_expansion(expr, template_arg_list,
+                                       template_param_list, options,
+                                       ctws_state, &requires_value)) {
+        make_bool_constant_value(requires_value, constant);
+      } else
       if ((options & CTWS_MAY_BE_RESCANNED) ||
           template_arg_list_is_dependent(template_arg_list)) {
         /* Don't attempt to substitute requires-expressions with dependent
