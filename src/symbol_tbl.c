@@ -10235,6 +10235,15 @@ and if so, resolve and record the appropriate call.
                                          ec_bad_return_value_type,
                                          /*elision_done=*/NULL,
                                          &dip);
+        if (dip != NULL &&
+            !identical_types_ignoring_qualifiers(operand.type,
+                                                 coroutine->type->variant.routine.return_type)) {
+          make_lvalue_or_rvalue_expression_operand(
+              alloc_temp_init_node(coroutine->type->variant.routine.return_type, dip,
+                                   /*is_lvalue=*/FALSE,
+                                   /*is_explicit_cast=*/FALSE),
+              &operand);
+        }  /* if */
       }  /* if */
       cr_desc->alloc_failure_gro_call = expr_node_from_operand(&operand);
       set_possibly_null_expr_result_not_used(cr_desc->alloc_failure_gro_call);
@@ -10349,6 +10358,15 @@ coroutine as described in N4810 (or N4775+P0912R5).
                                      ec_bad_return_value_type,
                                      /*elision_done=*/NULL,
                                      &dip);
+    if (dip != NULL &&
+        !identical_types_ignoring_qualifiers(operand.type,
+                                             return_type)) {
+      make_lvalue_or_rvalue_expression_operand(
+          alloc_temp_init_node(return_type, dip,
+                               /*is_lvalue=*/FALSE,
+                               /*is_explicit_cast=*/FALSE),
+          &operand);
+    }  /* if */
   } else if (!is_void_type(return_type)) {
     prep_initializer_operand(&operand, return_type, /*is_transparent=*/NULL,
                              /*conversion=*/NULL,
