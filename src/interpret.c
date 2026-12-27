@@ -7710,6 +7710,8 @@ any subobject that is not initialized (the diagnostic is associated with pos).
     if (tp->variant.class_struct_union.is_empty_class) {
       goto done;
     }  /* if */
+  } else if (type_is(tp, tk_array) && cpp20_mode) {
+    /* Each element is looked at below. */
   } else {
     do_constexpr_fail(result);
     info_with_pos(ec_object_not_initialized, pos, ips);
