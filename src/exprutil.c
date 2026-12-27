@@ -12491,6 +12491,37 @@ For vk_ext operands we additionally carry over the size_constant.
 }  /* make_integer_vector_result_type */
 
 
+static a_boolean gcc_safe_conversion(a_type_ptr     from,
+                                            a_constant_ptr con,
+                                            a_type_ptr     to)
+/* Whether GCC converts a scalar of the integer type "from" (and of
+   the value of "con", if not NULL) to elements of type "to". */
+{
+  int bits;
+
+  from = skip_typerefs(from);
+  if (!gnu_mode || !type_is(from, tk_integer)) return FALSE;
+  bits = is_bool_type(from) ? 1 : (int)(from->size * targ_char_bit);
+  if (type_is(to, tk_integer)) {
+    if (con != NULL && constant_is(con, ck_integer)) {
+      /* (One that fits is not narrowing.) */
+      a_boolean from_signed = is_signed_integral_type(from);
+      a_boolean to_signed = is_signed_integral_type(to);
+      return from_signed ? !to_signed && sign_of_integer_constant(con) < 0
+                         : to_signed;
+    }  /* if */
+    return to->size >= from->size;
+  }  /* if */
+  if (con != NULL) return FALSE;
+  if (is_signed_integral_type(from)) bits--;
+  switch (to->variant.float_kind) {
+    case fk_float:   return bits <= 24;
+    case fk_double:  return bits <= 53;
+    default:         return FALSE;
+  }  /* switch */
+}  /* gcc_safe_conversion */
+
+
 a_boolean vector_and_scalar_types_are_compatible(a_type_ptr     vec_type,
                                                  a_type_ptr     scalar_type,
                                                  a_constant_ptr scalar_con,
@@ -12520,6 +12551,7 @@ acceptable.
               scalar_type->kind == (a_type_kind)tk_integer) &&
              !is_immediate_enum_type(scalar_type) &&
              (narrowing_okay ||
+              gcc_safe_conversion(scalar_type, scalar_con, elem_type) ||
               !is_narrowing_conversion(scalar_type, scalar_con, elem_type,
                                        /*check_enum_target=*/FALSE,
                                        (an_error_code*)NULL))) {
@@ -12674,7 +12706,7 @@ a common (unsigned) type.
        are found to be "compatible", use an eok_vector_fill operation to
        "promote" the scalar to a vector type. */
     a_type_ptr      vec_type, scalar_type;
-    a_constant_ptr  con = NULL;
+    a_constant_ptr  con = NULL, folded_con = NULL;
     a_boolean       narrowing_okay = (op_token == tok_shift_left ||
                                       op_token == tok_shift_right);
     an_operand      *scalar_opnd;
@@ -12689,6 +12721,15 @@ a common (unsigned) type.
     }  /* if */
     if (is_constant_operand(scalar_opnd)) {
       con = &scalar_opnd->variant.constant;
+    } else if (!C_mode() && is_expression_operand(scalar_opnd) &&
+               !is_a_glvalue(scalar_opnd) &&
+               !operand_is_instantiation_dependent(scalar_opnd)) {
+      folded_con = local_constant();
+      if (fold_constexpr_expr(scalar_opnd->variant.expression, folded_con,
+                              /*is_constant_evaluated=*/FALSE,
+                              /*force_prvalue=*/FALSE)) {
+        con = folded_con;
+      }  /* if */
     }  /* if */
     if (op_token == tok_and_and || op_token == tok_or_or) {
       /* Allow a mixed-type logical operations.  An initial scalar operand
@@ -12736,6 +12777,7 @@ a common (unsigned) type.
       *operation_type = error_type();
       *op = (an_expr_operator_kind)eok_error;
     }  /* if */
+    if (folded_con != NULL) release_local_constant(&folded_con);
   }  /* if */
   return is_vector_operation;
 }  /* determine_vector_operation_type */
