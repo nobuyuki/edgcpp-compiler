@@ -54547,6 +54547,63 @@ error is detected during the processing.
 }  /* rescan_braced_init_list */
 
 
+static a_field_ptr init_capture_of(an_expr_node_ptr expr)
+/*
+If expr selects the field of a closure for an init-capture, of this
+lambda or (as a capture of that) of one around it, return the field.  Both
+have the name of the init-capture.
+*/
+{
+  a_field_ptr       result = NULL, fp;
+  an_expr_node_ptr  op2;
+
+  /* (A lambda's own signature is rescanned where its fields are found.) */
+  if (is_operation_node(expr) &&
+      !scope_is(&scope_stack_top(), sck_function_access) &&
+      (node_operator_is(expr, eok_dot_field) ||
+       node_operator_is(expr, eok_points_to_field)) &&
+      (op2 = expr->variant.operation.operands->next, op2 != NULL) &&
+      op2->kind == (an_expr_node_kind)enk_field) {
+    fp = node_field(op2);
+    if (fp->is_init_capture ||
+        (!fp->is_captured_this && symbol_for(fp) != NULL &&
+         fp->source_corresp.is_class_member &&
+         type_is_lambda_closure(parent_class_of(fp)))) {
+      result = fp;
+    }  /* if */
+  }  /* if */
+  return result;
+}  /* init_capture_of */
+
+
+static a_symbol_ptr instance_of_init_capture(a_field_ptr fp)
+/*
+The symbol of the init-capture fp where the lambda is instantiated.
+*/
+{
+  a_symbol_ptr   sym = symbol_for(fp), found;
+  a_routine_ptr  rp = parent_class_of(fp)->source_corresp.enclosing_routine;
+
+  if (rp == NULL || rp->is_prototype_instantiation || !fp->is_init_capture) {
+    a_symbol_locator  loc;
+    a_scope_depth     saved_depth = depth_of_initial_lookup_scope;
+    while (!scope_is(&scope_stack[depth_of_initial_lookup_scope--],
+                     sck_instantiation_context)) {
+      if (depth_of_initial_lookup_scope == NO_SCOPE_DEPTH) {
+        depth_of_initial_lookup_scope = saved_depth;
+        break;
+      }  /* if */
+    }  /* while */
+    make_locator_for_symbol(sym, &loc);
+    clear_specific_symbol(loc);
+    found = normal_id_lookup(&loc, IDL_NO_OPTIONS);
+    depth_of_initial_lookup_scope = saved_depth;
+    if (found != NULL && symbol_is(found, sk_field)) sym = found;
+  }  /* if */
+  return sym;
+}  /* instance_of_init_capture */
+
+
 static void make_operand_for_rescanned_identifier(
                                an_expr_node_ptr       expr,
                                a_rescan_control_block *rcblock,
@@ -54606,6 +54663,12 @@ is TRUE if the expression is the immediate operand of an "&" operator.
       }  /* if */
       break;
     case enk_operation:
+      { a_field_ptr  init_capture_field = init_capture_of(expr);
+        if (init_capture_field != NULL) {
+          sym = instance_of_init_capture(init_capture_field);
+          break;
+        }  /* if */
+      }
       /* Selection of a field of an anonymous union variable. */
       op1 = expr->variant.operation.operands;
       op2 = op1->next;
@@ -54654,6 +54717,10 @@ is TRUE if the expression is the immediate operand of an "&" operator.
         } else {
           sym = symbol_for(var);
           if (var->source_corresp.is_local_to_function &&
+              (var->is_this_parameter ||
+               var->source_corresp.enclosing_routine == NULL ||
+               var->source_corresp.enclosing_routine
+                                  ->is_prototype_instantiation) &&
               !scope_is(&scope_stack_top(), sck_function_access)) {
             /* For a local function variable (outside a function signature
                rescan context), look up the variable again to obtain the
@@ -54819,10 +54886,73 @@ is TRUE if the expression is the immediate operand of an "&" operator.
     if (is_operand_of_address_of) {
       options |= EOPT_PTR_TO_MEMBER_CONTEXT;
     }  /* if */
-    scan_identifier(result, options, PREC_LOWEST, rcblock, sym,
-                    &eriep->saved_operand, is_template_id,
-                    expl_templ_arg_list,
-                    (a_symbol_ptr *)NULL, (a_boolean *)NULL);
+    { /* The elements of a pack of parameters share a symbol, which
+         is that of the last one; this is about one of them. */
+      a_variable_ptr  element_var = NULL, saved_element_var = NULL;
+      a_scope_depth   context_depth = NO_SCOPE_DEPTH;
+      a_scope_depth   saved_previous_scope = NO_SCOPE_DEPTH;
+      if (symbol_is(sym, sk_field) && init_capture_of(expr) != NULL) {
+        /* The lambda is that around the scope of the substitution. */
+        a_scope_depth  depth = depth_scope_stack;
+        if (scope_stack[depth].depth_innermost_function_scope ==
+                                                          NO_SCOPE_DEPTH) {
+          context_depth = depth;
+          while (--depth > DEPTH_OF_FILE_SCOPE &&
+                 scope_stack[depth].depth_innermost_function_scope ==
+                                                          NO_SCOPE_DEPTH) {}
+          scope_stack[context_depth].depth_innermost_function_scope =
+                            scope_stack[depth].depth_innermost_function_scope;
+          saved_previous_scope = scope_stack[context_depth].previous_scope;
+          scope_stack[context_depth].previous_scope = depth;
+        }  /* if */
+      }  /* if */
+      a_scope_depth  saved_function_depth = depth_innermost_function_scope;
+      a_scope_ptr    saved_function_scope = innermost_function_scope;
+      a_boolean      saved_inside_local_class = inside_local_class;
+      if (is_variable_node(expr) && symbol_is(sym, sk_variable) &&
+          saved_function_depth == NO_SCOPE_DEPTH &&
+          sym->variant.variable.ptr != NULL &&
+          sym->variant.variable.ptr->source_corresp.is_local_to_function) {
+        /* It may be captured by the lambda around the substitution, and is
+           const then. */
+        for (a_scope_depth d = depth_scope_stack; d > DEPTH_OF_FILE_SCOPE; --d) {
+          if (scope_is(&scope_stack[d], sck_function)) {
+            a_routine_ptr  rp = scope_stack[d].il_scope != NULL
+                             ? scope_stack[d].il_scope->variant.routine.ptr : NULL;
+            if (rp != NULL && rp->is_lambda_body &&
+                sym->variant.variable.ptr->source_corresp.enclosing_routine != rp) {
+              depth_innermost_function_scope = d;
+              innermost_function_scope = scope_stack[d].il_scope;
+              inside_local_class = TRUE;
+            }  /* if */
+            break;
+          }  /* if */
+        }  /* for */
+      }  /* if */
+      if (is_variable_node(expr) && symbol_is(sym, sk_variable) &&
+          sym == symbol_for(node_variable(expr)) &&
+          sym->variant.variable.ptr != node_variable(expr) &&
+          node_variable(expr)->source_corresp.enclosing_routine != NULL &&
+          !node_variable(expr)->source_corresp.enclosing_routine
+                                                ->is_prototype_instantiation) {
+        element_var = node_variable(expr);
+        saved_element_var = sym->variant.variable.ptr;
+        sym->variant.variable.ptr = element_var;
+      }  /* if */
+      scan_identifier(result, options, PREC_LOWEST, rcblock, sym,
+                      &eriep->saved_operand, is_template_id,
+                      expl_templ_arg_list,
+                      (a_symbol_ptr *)NULL, (a_boolean *)NULL);
+      depth_innermost_function_scope = saved_function_depth;
+      innermost_function_scope = saved_function_scope;
+      inside_local_class = saved_inside_local_class;
+      if (element_var != NULL) sym->variant.variable.ptr = saved_element_var;
+      if (context_depth != NO_SCOPE_DEPTH) {
+        scope_stack[context_depth].depth_innermost_function_scope =
+                                                              NO_SCOPE_DEPTH;
+        scope_stack[context_depth].previous_scope = saved_previous_scope;
+      }  /* if */
+    }
   }  /* if */
   /* Set the proper source position, and any flags like whether the
      identifier reference was qualified. */
@@ -55007,7 +55137,9 @@ set accordingly.
 
   *unary = FALSE;
   *postfix = FALSE;
-  if (is_operation_node(expr)) {
+  if (init_capture_of(expr) != NULL) {
+    operator_token = tok_identifier;
+  } else if (is_operation_node(expr)) {
     switch (expr->variant.operation.kind) {
       case eok_subscript:
       case eok_cli_subscript:
