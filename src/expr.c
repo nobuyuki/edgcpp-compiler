@@ -29855,7 +29855,13 @@ in *rcblock).
     if (real_part) {
       copy_operand(&operand, result);
     } else {
+      an_expr_node_ptr operand_expr = make_node_from_operand(&operand);
       make_zero_operand(result, operand.type);
+      if (node_has_side_effects(operand_expr, (a_boolean *)NULL)) {
+        make_expression_operand(
+            make_comma_node(operand_expr, make_node_from_operand(result)),
+            result);
+      }  /* if */
     }  /* if */
     expr_pos_warning(ec_real_and_imag_applied_to_real_value, &start_position);
   } else if (is_complex_type(operand.type)) {
