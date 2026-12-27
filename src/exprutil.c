@@ -16873,6 +16873,14 @@ entries for the operands.
     optimizable = TRUE;
     *dip_2 = op_2->variant.init.dynamic_init;
     *dip_3 = op_3->variant.init.dynamic_init;
+  } else if (op2_is_temp_init && !op_2->is_lvalue && !op_2->is_xvalue &&
+             is_void_type(operand_3->type)) {
+    optimizable = TRUE;
+    *dip_2 = op_2->variant.init.dynamic_init;
+  } else if (op3_is_temp_init && !op_3->is_lvalue && !op_3->is_xvalue &&
+             is_void_type(operand_2->type)) {
+    optimizable = TRUE;
+    *dip_3 = op_3->variant.init.dynamic_init;
   }  /* if */
   return optimizable;
 }  /* optimizable_class_rvalue_question */
@@ -16906,12 +16914,13 @@ added and result is updated.
      destructions indicated are removed (because they will be done by
      the master entry). */
   /* Unlink the destructions, as they will not be used. */
-  remove_from_destruction_list(dip_2);
-  remove_from_destruction_list(dip_3);
-  dip_2->destructor = NULL;
-  dip_3->destructor = NULL;
-  dip_2->inside_conditional_expression = FALSE;
-  dip_3->inside_conditional_expression = FALSE;
+  a_dynamic_init_ptr both[2] = {dip_2, dip_3};
+  for (a_dynamic_init_ptr made : both) {
+    if (made == NULL) continue;
+    remove_from_destruction_list(made);
+    made->destructor = NULL;
+    made->inside_conditional_expression = FALSE;
+  }  /* for */
   if (strict_ansi_mode && !mandatory_copy_elision) {
     /* In strict mode, issue an error if the copy constructor that would
        have been called is not accessible. */
@@ -16934,8 +16943,8 @@ added and result is updated.
   make_expression_operand(temp_init_node, result);
   /* Link the initializations for the operands to the result initialization
      so they will use the same temporary. */
-  dip_2->master_entry = dip;
-  dip_3->master_entry = dip;
+  if (dip_2 != NULL) dip_2->master_entry = dip;
+  if (dip_3 != NULL) dip_3->master_entry = dip;
 }  /* do_class_rvalue_question_optimization */
 
 
@@ -17194,8 +17203,8 @@ position of the "?" and ":".
           if (!suppress_class_temp_optimization) { 
             do_class_rvalue_question_optimization(dip_2, dip_3, result);
           } else {
-            dip_2->inside_conditional_expression = TRUE;
-            dip_3->inside_conditional_expression = TRUE;
+            if (dip_2 != NULL) dip_2->inside_conditional_expression = TRUE;
+            if (dip_3 != NULL) dip_3->inside_conditional_expression = TRUE;
           }  /* if */
         } else {
           /* For the unoptimized class rvalue case, make an extra copy,
