@@ -37244,6 +37244,28 @@ this routine, *is_dependent is set to TRUE.
     if (update_nesting_depths) {
       check_assertion(decl_state != NULL);
       *nesting_depth_addr_of_template_param(tpp) = decl_state->nesting_depth;
+      if (sym_kind == sk_constant && tpp != templ_params &&
+          tpp->variant.constant.type_involves_template_param &&
+          orig_nesting_depth != 0 &&
+          orig_nesting_depth != decl_state->nesting_depth) {
+        a_boolean             copy_error = FALSE;
+        a_ctws_state          ctws_state;
+        a_template_param_ptr  orig_templ_params =
+              copy_template_param_list_with_new_depth(templ_params,
+                                                      orig_nesting_depth);
+        a_template_arg_ptr    proto_args =
+              create_prototype_arg_list(NULL, templ_params,
+                                        /*add_pack_descr=*/FALSE);
+        a_type_ptr            new_type;
+        init_ctws_state(&ctws_state);
+        new_type = copy_type_with_substitution(
+              tpp->variant.constant.ptr->type, proto_args, orig_templ_params,
+              &tpp->param_symbol->decl_position,
+              (CTWS_ADJUST_COORDINATES | CTWS_MAY_BE_RESCANNED),
+              &copy_error, &ctws_state);
+        if (!copy_error) tpp->variant.constant.ptr->type = new_type;
+        free_template_arg_list(proto_args);
+      }  /* if */
     }  /* if */
     if (sym_kind == sk_class_template && !tpp->is_empty_pack) {
       /* Recursively process any parameters of template template parameters. */
