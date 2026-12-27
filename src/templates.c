@@ -15924,6 +15924,54 @@ Return TRUE if the conversion was successful.
 }  /* conv_nontype_arg_to_required_type */
 
 
+extern a_boolean interpret_expr(an_expr_node_ptr  expr,
+                                a_boolean         is_constant_evaluated,
+                                a_boolean         force_prvalue,
+                                a_constant_ptr    result_con,
+                                a_diag_list_ptr   diag_list);
+
+
+static a_constant_ptr constant_for_auto_param(a_constant_ptr cp,
+                                                     a_type_ptr     param_type)
+/*
+Cp is what the argument of a template parameter with the placeholder
+type param_type is after a substitution.  The substitution does not know the
+parameter, and gives the address where the argument names an object of class
+type, or where the parameter is a reference: return the argument as it is
+where it is written, i.e., the value of the object for `auto`, and a reference
+for `auto &`.
+*/
+{
+  a_type_ptr  bottom = find_bottom_of_type(param_type);
+
+  if (!constant_is(cp, ck_address) || !is_auto_type(bottom) ||
+      bottom->variant.template_param.is_decltype_auto) {
+    /* Nothing to do. */
+  } else if (is_any_reference_type(param_type)) {
+    if (is_pointer_type(cp->type) && !is_any_reference_type(cp->type)) {
+      a_constant_ptr  ref = fs_constant(ck_address);
+      copy_constant(cp, ref);
+      ref->type = make_reference_type(type_pointed_to(cp->type));
+      cp = ref;
+    }  /* if */
+  } else if (is_any_reference_type(cp->type) &&
+             is_class_struct_union_type(type_pointed_to(cp->type))) {
+    an_expr_node_ptr  object;
+    a_constant_ptr    value = fs_constant(ck_integer);
+    a_diag_list       diag_list;
+    clear_diag_list(&diag_list);
+    object = add_ref_indirection_to_node(alloc_node_for_constant(cp));
+    if (interpret_expr(object, /*is_constant_evaluated=*/TRUE,
+                       /*force_prvalue=*/TRUE, value, &diag_list) &&
+        !constant_is(value, ck_error)) {
+      cp = value;
+    }  /* if */
+    discard_more_info_list(&diag_list);
+  }  /* if */
+  return cp;
+}  /* constant_for_auto_param */
+
+
 static void substitute_template_argument(
 			a_template_arg_ptr	templ_arg,
 			a_template_param_ptr	templ_param,
@@ -16064,6 +16112,8 @@ parameters.
       if (tpp->uses_auto) {
         /* Deduce the type of the template parameter from the template
            argument. */
+        tap->variant.constant = constant_for_auto_param(
+                                  tap->variant.constant, new_const_type);
         if (!arg_matches_auto_template_param(new_const_type,
                                              tap->variant.constant,
                                              (an_arg_operand_ptr)NULL,
