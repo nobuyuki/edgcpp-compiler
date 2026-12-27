@@ -21507,7 +21507,8 @@ instantiations from the IL.
         check_assertion(symbol_is(instance_sym, sk_routine) ||
                         symbol_is(instance_sym, sk_member_function));
         rp = instance_sym->variant.routine.ptr;
-        if (rp->function_def_number != NULL_function_def_number) {
+        if (rp->function_def_number != NULL_function_def_number &&
+            !rp->is_lambda_body) {
           rp_scope = scope_for_routine_or_null(rp);
           if (rp_scope != NULL) clear_function_body(rp_scope);
         }  /* if */
