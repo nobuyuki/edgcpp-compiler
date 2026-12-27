@@ -848,6 +848,7 @@ processed so far.  arg_list and param_list are NULL by default.
       if (param_list != NULL &&
           bottom_type->variant.template_param.extra_info->coordinates.depth !=
                                     CLASS_TEMPLATE_PLACEHOLDER_NESTING_DEPTH &&
+          !template_arg_list_is_dependent(arg_list) &&
           !template_param_constraint_satisfied(bottom_type, deduced_auto_type,
                                                arg_list, param_list,
                                                /*parent_type=*/(a_type*)NULL,

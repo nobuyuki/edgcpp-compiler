@@ -2165,7 +2165,8 @@ static void substitute_template_argument(
 			a_ctws_options_set	options,
 			a_boolean		is_generic,
 			a_boolean		*copy_error,
-			a_ctws_state_ptr	ctws_state);
+			a_ctws_state_ptr	ctws_state,
+			a_template_arg_ptr	*args_so_far = NULL);
 
 
 static a_boolean all_templ_params_have_values(
@@ -15983,7 +15984,8 @@ static void substitute_template_argument(
 			a_ctws_options_set	options,
 			a_boolean		templ_is_generic,
 			a_boolean		*copy_error,
-			a_ctws_state_ptr	ctws_state)
+			a_ctws_state_ptr	ctws_state,
+			a_template_arg_ptr	*args_so_far)
 /*
 Perform substitution on the template argument specified by templ_arg.
 templ_param is the parameter associated with templ_arg and may be NULL if
@@ -16119,8 +16121,11 @@ parameters.
                                              (an_arg_operand_ptr)NULL,
                                              &new_const_type,
                                              (a_source_position_ptr)NULL,
-                                             templ_arg_list,
-                                             templ_param_list)) {
+                                             args_so_far != NULL ? *args_so_far :
+                                             param_list_for_copy != NULL ?
+                                               arg_list_to_copy : templ_arg_list,
+                                             param_list_for_copy != NULL ?
+                                               param_list_for_copy : templ_param_list)) {
           subst_fail(*copy_error);
           goto done;
         }  /* if */
@@ -16571,7 +16576,9 @@ do_substitution:
                                      source_pos,
                                      options,
                                      is_generic,
-                                     copy_error, ctws_state);
+                                     copy_error, ctws_state,
+                                     param_list_for_copy != NULL ?
+                                                     &new_list : NULL);
         if (new_tap->is_integer_pack && !*copy_error) {
           expand_integer_pack(&new_tap, copy_error);
           if (new_tap == NULL) {
