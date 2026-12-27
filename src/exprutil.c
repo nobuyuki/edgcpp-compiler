@@ -16699,6 +16699,16 @@ it happens in prototype instantiations.  op is the operator to be used.
   a_boolean  known_not_overloaded = FALSE;
   a_boolean  address_of_case = (op == (an_expr_operator_kind)eok_address_of);
 
+  if (address_of_case && curr_expr_kind_is_const() &&
+      is_expression_operand(operand) && is_a_prvalue(operand) &&
+      is_template_dependent_context() &&
+      operand_is_instantiation_dependent(operand)) {
+    do_generic_operand_transformations(operand, /*force_to_rvalue=*/FALSE);
+    do_unary_operation(op, operand, result_type,
+                       result, start_position, operator_tok_seq_number);
+    result->ruled_out_expr_kinds = operand->ruled_out_expr_kinds;
+    return;
+  }  /* if */
   if (address_of_case) {
     /* For unary "&", do some special processing. */
     /* If the operand is a member of a nonreal class, e.g., &T::x,
