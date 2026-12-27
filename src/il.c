@@ -22412,6 +22412,86 @@ expression nodes may be reclaimed later on
 }  /* copy_constant_for_rescan_if_needed */
 
                                           
+static a_boolean list_initialize(a_constant_ptr    list,
+                                        a_type_ptr        type,
+                                        a_source_position *pos,
+                                        a_constant_ptr    result)
+/*
+`T{...}` in a template, with constants in the braces, is an aggregate
+constant of a dependent type.  type is the class that T turned out to be:
+make in *result the constant that `type{...}` is, with what the braces leave
+out (the base classes, the members, and their default initializers).  Return
+FALSE if it is not that simple, with *result unchanged.
+*/
+{
+  an_expr_stack_entry    expr_stack_entry, *saved_expr_stack;
+  an_init_component_ptr  braced, *next;
+  a_constant_ptr         cp;
+  an_operand             operand;
+  a_boolean              okay;
+
+  for (cp = list->variant.aggregate.first_constant; cp != NULL; cp = cp->next) {
+    /* (Of nested braces, the type is not known.) */
+    if (constant_is(cp, ck_aggregate) || constant_is(cp, ck_designator) ||
+        constant_is(cp, ck_init_repeat) || constant_is(cp, ck_template_param) ||
+        is_instantiation_dependent_type(cp->type)) {
+      return FALSE;
+    }  /* if */
+  }  /* for */
+  save_expr_stack(&saved_expr_stack);
+  push_expr_stack(ek_template_arg, &expr_stack_entry,
+                  /*force_object_lifetime=*/FALSE,
+                  /*suppress_object_lifetime=*/FALSE);
+  expr_stack->template_deduction_context = TRUE;
+  expr_stack->suppress_diagnostics = TRUE;
+  braced = alloc_init_component(ick_braced);
+  next = &braced->variant.braced.list;
+  for (cp = list->variant.aggregate.first_constant; cp != NULL; cp = cp->next) {
+    make_constant_operand(cp, &operand);
+    operand.variant.constant.is_generic_initializer = FALSE;
+    *next = alloc_arg_list_elem_for_operand(&operand);
+    next = &(*next)->next;
+  }  /* for */
+  prep_list_initializer(braced, type,
+                        /*is_direct_init=*/TRUE,
+                        /*check_narrowing=*/TRUE,
+                        /*warning_on_narrowing=*/FALSE,
+                        CCO_NONTYPE_TEMPLATE_ARG,
+                        /*fill_in_dtor=*/FALSE,
+                        /*force_temp=*/FALSE,
+                        /*make_lvalue_temp=*/FALSE,
+                        &operand, (an_init_state *)NULL,
+                        (an_arg_match_summary *)NULL);
+  if (!is_constant_operand(&operand)) {
+    force_operand_to_constant_if_possible_full(&operand,
+                                               /*is_constant_evaluated=*/TRUE);
+  }  /* if */
+  okay = !expr_stack->any_suppressed_error && is_constant_operand(&operand);
+  if (okay) {
+    extract_constant_from_operand(&operand, result);
+    if (constant_is(result, ck_error)) {
+      okay = FALSE;
+    } else if (constant_is(result, ck_aggregate)) {
+      /* The value as the interpreter gives it: with all that is not written,
+         as arguments are compared (see equiv_template_arg_values). */
+      a_dynamic_init_ptr  dip = alloc_dynamic_init(dik_constant);
+      a_diag_list         diag_list;
+      a_source_position   position = pos != NULL ? *pos : error_position;
+      clear_diag_list(&diag_list);
+      dip->variant.constant.ptr = alloc_unshared_constant(result);
+      okay = interpret_dynamic_init(dip, &position, type,
+                                    /*is_constant_evaluated=*/TRUE,
+                                    result, &diag_list);
+      discard_more_info_list(&diag_list);
+    }  /* if */
+  }  /* if */
+  free_init_component_list(braced);
+  pop_expr_stack();
+  restore_expr_stack(saved_expr_stack);
+  return okay;
+}  /* list_initialize */
+
+
 static void substitute_reflection_constant(a_constant          *refl_cp,
                                            a_template_arg      *t_args,
                                            a_template_param    *t_params,
@@ -23001,6 +23081,11 @@ options.
                                            ctws_state);
     if (!*copy_error) {
       if (con->explicit_cast_applied && constant_is(con, ck_aggregate) &&
+          is_class_struct_union_type(new_type) &&
+          !is_instantiation_dependent_type(new_type) &&
+          list_initialize(con, new_type, source_pos, constant)) {
+        constant->expr = NULL;
+      } else if (con->explicit_cast_applied && constant_is(con, ck_aggregate) &&
           !is_aggregate_type(new_type) &&
           !is_instantiation_dependent_type(new_type)) {
         src_con = con->variant.aggregate.first_constant;
