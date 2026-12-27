@@ -7656,7 +7656,9 @@ to refine the hash value developed in hash_constant.
 #if GNU_VECTOR_TYPES_ALLOWED
     case tk_vector:
       hash_value += hash_type(type->variant.vector.element_type) + 331;
-      if (type->variant.vector.size_constant != NULL) {
+      if (type->variant.vector.size_constant != NULL &&
+          constant_is(type->variant.vector.size_constant,
+                      ck_template_param)) {
         hash_value += 5*hash_constant(type->variant.vector.size_constant);
       }  /* if */
       break;
