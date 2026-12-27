@@ -5110,6 +5110,21 @@ the relationships appropriately.
   lifetime->has_block_after_label_child_lifetime = FALSE;
   new_lifetime->has_implicit_child = lifetime->has_implicit_child;
   lifetime->has_implicit_child = FALSE;
+  /* (A lifetime without destructions and children is not kept.) */
+  for (a_control_flow_descr_ptr cfdp =
+           is_useless_object_lifetime(new_lifetime) ? NULL :
+                                                      control_flow_descr_list;
+       cfdp != NULL; cfdp = cfdp->next) {
+    a_statement_ptr  jump = NULL;
+    if (cfdp->kind == (a_control_flow_descr_kind)cfdk_goto) {
+      jump = cfdp->variant.goto_statement.ptr;
+    } else if (cfdp->kind == (a_control_flow_descr_kind)cfdk_label) {
+      jump = cfdp->variant.label_statement;
+    }  /* if */
+    if (jump != NULL && jump->variant.label.lifetime == lifetime) {
+      jump->variant.label.lifetime = new_lifetime;
+    }  /* if */
+  }  /* for */
 }  /* transfer_coroutine_lifetime */
 
 
