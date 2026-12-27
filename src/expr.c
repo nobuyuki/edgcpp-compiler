@@ -48945,7 +48945,7 @@ suspend point.
     pos_error(ec_await_in_unevaluated_operand, pos);
     make_error_operand(operand);
     goto done;
-  } else if (in_catch_clause()) {
+  } else if (in_catch_clause() && !generated_suspend_point) {
     pos_error(ec_await_not_allowed_in_catch_clause, pos);
     make_error_operand(operand);
     goto done;
