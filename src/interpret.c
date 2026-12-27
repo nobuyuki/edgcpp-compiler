@@ -32890,7 +32890,10 @@ finish_temp_init:
       break;
     case enk_requires:
       { a_subst_pairs_array  no_subst_pairs;
-        if (is_template_dependent_context() && !scope_stack_top().is_rescan &&
+        if (is_template_dependent_context() &&
+            (!scope_stack_top().is_rescan ||
+             (scope_is(&scope_stack_top(), sck_template_declaration) &&
+              !scope_stack_top().is_reactivation)) &&
             expr_is_instantiation_dependent(expr)) {
           /* We may get here when evaluating constant-expressions in dependent
              contexts.  Calling requires_expr_satisfied on a dependent
