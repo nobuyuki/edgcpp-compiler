@@ -26768,7 +26768,9 @@ functional-notation type conversions, and C++ new-style casts.
              !is_void_type(type_cast_to) &&
              !is_managed_nullptr_type(type_cast_to) &&
              !is_array_type(type_cast_to) &&
-             !(expr_stack->in_static_initializer &&
+             !((expr_stack->in_static_initializer ||
+                (curr_expr_kind_is(ek_template_arg) &&
+                 is_template_dependent_context())) &&
                could_be_dependent_class_type(type_cast_to)) &&
              !(gpp_version_is(<=100200) &&
                (expr_stack->is_default_arg_expression ||

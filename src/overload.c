@@ -27858,7 +27858,9 @@ will be an lvalue instead of the usual prvalue.
        of the C++11 standard. */
     if (is_incomplete_type(dest_type) &&
         !is_incomplete_array_type(dest_type) &&
-        !(expr_stack->in_static_initializer &&
+        !((expr_stack->in_static_initializer ||
+           (curr_expr_kind_is(ek_template_arg) &&
+            is_template_dependent_context())) &&
           could_be_dependent_class_type(dest_type))) {
       /* It's invalid to initialize an incomplete type, though incomplete
          arrays are okay. */
