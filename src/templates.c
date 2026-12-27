@@ -40308,7 +40308,7 @@ available, issue an error at the given position.
     /* If the instantiation resulted in recursion, has_deducible_return_type
        will have been set to FALSE by the code below. */
     if (!rp->has_deduced_return_type && rp->has_deducible_return_type &&
-        !rp->is_deleted) {
+        !rp->is_deleted && expr_error_should_be_issued()) {
       check_assertion(rp->type->kind == tk_routine);
       pos_sy_error(ec_use_of_undefined_function_with_deduced_return_type,
                    diag_pos, symbol_for(rp));
