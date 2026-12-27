@@ -27884,6 +27884,10 @@ instantiation-dependent.
     examine_type_for_instantiation_dependence(expr->variant.type_operand.type,
                                               tblock);
     skip_typecheck = TRUE;
+  } else if (node_is(expr, enk_concept_id) &&
+             template_arg_list_is_dependent(expr->variant.concept_id.args)) {
+    tblock->result = TRUE;
+    tblock->terminate = TRUE;
   }  /* if */
   if (skip_typecheck || tblock->terminate) {
     /* No need to check the type. */
