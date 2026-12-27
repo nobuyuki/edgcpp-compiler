@@ -54433,6 +54433,9 @@ If discard is FALSE, return a pointer to the scanned representation.
        disambiguation to go the wrong way: Temporarily disable the "implicit
        typename" guidance. */
     scope_stack_top().implicit_typename = FALSE;
+    a_boolean saved_deduction =
+                        scope_stack_top().in_template_deduction_context;
+    scope_stack_top().in_template_deduction_context = TRUE;
     rcp = alloc_requires_clause();
     rcp->requires_pos = requires_pos;
     save_expr_stack(&saved_expr_stack);
@@ -54451,6 +54454,8 @@ If discard is FALSE, return a pointer to the scanned representation.
     pop_expr_stack();
     restore_expr_stack(saved_expr_stack);
     scope_stack_top().implicit_typename = saved_implicit_typename;
+    scope_stack_top().in_template_deduction_context =
+                                     saved_deduction;
     /* Associate with the token sequence number of the "requires" token the
        sequence number of the token following the requires clause.  This is
        used to skip the clause in instantiations (see below). */
