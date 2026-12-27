@@ -8284,6 +8284,15 @@ successful.
         if (p->entity.kind == iek_variable) {
           a_variable_ptr  vp = (a_variable_ptr)p->entity.ptr;
           (void)do_constexpr_alloc_variable(ips, vp, &result);
+          if (vp->is_struct_binding_container) {
+            an_il_entity_list_entry_ptr  bp = vp->variant.bindings;
+            for (; bp != NULL && result; bp = bp->next) {
+              a_variable_ptr  binding = (a_variable_ptr)bp->entity.ptr;
+              if (binding->init_kind == (an_init_kind)initk_dynamic) {
+                (void)do_constexpr_alloc_variable(ips, binding, &result);
+              }  /* if */
+            }  /* for */
+          }  /* if */
           if (!result) break;
         }  /* if */
       }  /* for */
@@ -8331,6 +8340,15 @@ destructor evaluation).
       for (; p != NULL; p = p->next) {
         if (p->entity.kind == iek_variable) {
           a_variable_ptr  vp = (a_variable_ptr)p->entity.ptr;
+          if (vp->is_struct_binding_container) {
+            an_il_entity_list_entry_ptr  bp = vp->variant.bindings;
+            for (; bp != NULL; bp = bp->next) {
+              a_variable_ptr  binding = (a_variable_ptr)bp->entity.ptr;
+              if (binding->init_kind == (an_init_kind)initk_dynamic) {
+                do_constexpr_unmap_variable(ips, binding);
+              }  /* if */
+            }  /* for */
+          }  /* if */
           do_constexpr_unmap_variable(ips, vp);
         }  /* if */
       }  /* for */
@@ -8376,6 +8394,20 @@ skip_typerefs(expr->type).
                                          &vp->source_corresp.decl_position)) {
               break;
             }  /* if */
+            if (vp->is_struct_binding_container) {
+              an_il_entity_list_entry_ptr  bp = vp->variant.bindings;
+              for (; bp != NULL && result; bp = bp->next) {
+                a_variable_ptr  binding = (a_variable_ptr)bp->entity.ptr;
+                if (binding->init_kind == (an_init_kind)initk_dynamic) {
+                  if (!do_constexpr_init_variable(
+                                    ips, binding, (a_byte*)NULL,
+                                    &binding->source_corresp.decl_position)) {
+                    do_constexpr_fail(result);
+                  }  /* if */
+                }  /* if */
+              }  /* for */
+            }  /* if */
+            if (!result) break;
           }  /* if */
         }  /* for */
       } else if (init->kind == (a_statement_kind)stmk_expr) {
