@@ -21558,7 +21558,14 @@ the <int> is matched with U and no argument is generated for V.
        via the IL template entry for the substituted parameter template. */
     subst_param_templ = template_sym->variant.template_info->
                              variant.class_template.substituted_param_template;
-    if (subst_param_templ != NULL) {
+    argument_template = tssp->variant.class_template.argument_template;
+    if (subst_param_templ != NULL &&
+        (argument_template == NULL ||
+         argument_template->variant.template_info->is_nonreal_member ||
+         argument_template->variant.template_info->is_error ||
+         argument_template->variant.template_info->cache->decl_info ==
+                                                                   NULL)) {
+      argument_template = NULL;
       /* There will be no substituted parameter template for non-dependent
          template template parameters or for prototype instantiations. */
       a_symbol_ptr	subst_param_sym = symbol_for(subst_param_templ);
