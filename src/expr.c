@@ -47625,6 +47625,7 @@ parse) and get_continued_elem (for resuming a suspended parse).
 {
   an_init_component_ptr            icp, end_icp, elem_icp, continuation_icp;
   a_boolean                        elem_seen;
+  a_boolean                        comma_seen;
   unsigned int                     elems_scanned = 0;
   a_braced_list_continuation       *continuation = NULL;
   a_pack_expansion_stack_entry_ptr pesep;
@@ -47709,7 +47710,10 @@ restart_embed_data:
       free_init_component_list(continuation_icp);
     }  /* if */
   }  /* if */
+  comma_seen = FALSE;
   do {
+    if (comma_seen && curr_token == tok_rbrace) break;
+    comma_seen = TRUE;
     if (elem_seen) {
       if (curr_token == tok_rbrace) {
         /* The syntax allows an extra comma at the end of the list. */
