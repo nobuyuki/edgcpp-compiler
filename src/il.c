@@ -22928,6 +22928,8 @@ options.
               /* con_copy and constant are already set correctly. */
             } else if ((!cpp11_sfinae_enabled && !expr_copy->is_lvalue) ||
                        (options & CTWS_IN_PARENT_SUBSTITUTION) != 0 ||
+                       ((options & CTWS_MAY_BE_RESCANNED) != 0 &&
+                        expr_is_instantiation_dependent(expr_copy)) ||
                        keep_tpck_expression) {
               /* The expression remains an expression.  If the expression
                  changed, make a new tpck_expression constant for it.  With
