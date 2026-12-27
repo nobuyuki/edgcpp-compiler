@@ -44982,6 +44982,54 @@ done:;
 }  /* replace_args_with_proto_args_for_mask */
 
 
+static a_type_ptr substitute_auto_constraint(
+				a_type_ptr		type,
+				a_template_param_ptr	templ_param_list,
+				a_template_arg_ptr	templ_arg_list,
+				a_ctws_options_set	options,
+				a_boolean		*copy_error,
+				a_ctws_state_ptr	ctws_state)
+/*
+Type is the type of a template parameter.  If it is a constrained
+`auto` (`C<T> auto V`), return a copy with the template arguments substituted
+in the constraint, as substitute_template_param_list does for a constrained
+type parameter.  Otherwise, return type.
+*/
+{
+  a_type_ptr           bottom = skip_typerefs(type), result;
+  an_expr_node_ptr     constraint, constraint_copy;
+  a_template_arg_ptr   new_args;
+  a_type_qualifier_set qualifiers;
+  a_template_param_type_supplement_ptr  supplement;
+
+  if (!is_auto_type(bottom)) return type;
+  constraint = bottom->variant.template_param.extra_info
+                     ->constraint.type_constraint;
+  if (constraint == NULL || !node_is(constraint, enk_concept_id)) return type;
+  new_args = copy_template_arg_list_with_substitution(
+                                     (a_symbol_ptr)NULL,
+                                     constraint->variant.concept_id.args,
+                                     (a_template_param_ptr)NULL,
+                                     (a_template_param_ptr)NULL,
+                                     templ_arg_list, templ_param_list,
+                                     &constraint->position,
+                                     options | CTWS_MAY_BE_RESCANNED,
+                                     copy_error, ctws_state);
+  if (*copy_error) return type;
+  constraint_copy = copy_node(constraint);
+  constraint_copy->variant.concept_id.args = new_args;
+  result = alloc_type(tk_template_param);
+  supplement = result->variant.template_param.extra_info;
+  copy_type(bottom, result);
+  result->variant.template_param.extra_info = supplement;
+  *supplement = *bottom->variant.template_param.extra_info;
+  supplement->constraint.type_constraint = constraint_copy;
+  qualifiers = get_type_qualifiers(type);
+  if (qualifiers != TQ_NONE) result = make_qualified_type(result, qualifiers);
+  return result;
+}  /* substitute_auto_constraint */
+
+
 static void substitute_template_param_list(
 				a_symbol_ptr		template_sym,
 				a_template_param_ptr	list_to_subst,
@@ -45044,6 +45092,12 @@ substitution fails.  ctws_state is a substitution state block pointer.
                                          options | CTWS_MAY_BE_RESCANNED,
                                          copy_error, ctws_state);
       if (*copy_error) break;
+      if (tpp->uses_auto) {
+        const_type = substitute_auto_constraint(
+                               const_type, templ_param_list, templ_arg_list,
+                               options, copy_error, ctws_state);
+        if (*copy_error) break;
+      }  /* if */
       tpp->variant.constant.ptr->type = const_type;
     }  /* if */
     /* If the template parameter has a default argument, perform substitution
