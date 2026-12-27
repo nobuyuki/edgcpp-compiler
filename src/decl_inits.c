@@ -4904,6 +4904,23 @@ initializer, already copied and substituted.
 }  /* braced_initializer */
 
 
+static a_boolean initializer_is_one_full_expression(a_decl_parse_state *dps,
+                                          a_variable_ptr     vp)
+{
+  a_type_ptr type;
+  if (!cpp11_mode || C_mode() || vp == NULL || vp->is_constexpr ||
+      vp->declared_constinit || is_template_dependent_context() ||
+      anything_cached(&dps->prescanned_initializer_cache) ||
+      !is_aggregate_type(dps->type)) {
+    return FALSE;
+  }  /* if */
+  /* (Tables of numbers may be large, and are parsed in parts.) */
+  type = skip_typerefs(dps->type);
+  return !(dps->init_state.static_lifetime_init && is_array_type(type) &&
+           is_arithmetic_type(underlying_array_element_type(type)));
+}  /* initializer_is_one_full_expression */
+
+
 static void brace_init_variable(a_decl_parse_state          *dps,
                                 a_boolean                   direct,
                                 an_id_linkage_kind          linkage,
@@ -4966,9 +4983,27 @@ is part of.  diag_pos is the position to be used by default for diagnostics
        appear in such contexts in practice. */
     dps->init_state.resumable = TRUE;
   }  /* if */
+  an_expr_stack_entry  *saved_expr_stack_top = NULL, whole_init_entry;
+  a_boolean            is_whole_initializer = initializer_is_one_full_expression(dps, vp);
+  if (is_whole_initializer) {
+    dps->init_state.resumable = FALSE;
+    push_expr_stack_for_initializer(&whole_init_entry, &saved_expr_stack_top,
+                                    (an_expression_kind)ek_normal,
+                                    /*is_full_expr=*/TRUE, dps,
+                                    (an_init_state *)NULL);
+  }  /* if */
   braced_initializer(dps->type, (an_init_component *)NULL,
                      &dps->init_state, dps, /*fill_in_dtor=*/TRUE,
                      (an_init_component **)NULL, diag_pos);
+  if (is_whole_initializer) {
+    if (!dps->init_state.init_error && dps->init_state.init_dip != NULL) {
+      wrap_up_dynamic_init_full_expression(dps->init_state.init_dip);
+    } else {
+      discard_curr_expr_object_lifetime();
+    }  /* if */
+    pop_expr_stack_for_initializer(saved_expr_stack_top, /*is_full_expr=*/TRUE, dps,
+                                   (an_init_state *)NULL);
+  }  /* if */
 #if EXTRA_SOURCE_POSITIONS_IN_IL
   if (decl_pos_block != NULL) {
     decl_pos_block->var_init_range.end = curr_construct_end_position;

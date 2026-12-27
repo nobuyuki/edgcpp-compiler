@@ -10099,6 +10099,7 @@ C99 mode for the same reason.
   an_insert_location *eff_insert_location = insert_location;
   an_object_lifetime_ptr
                      init_expr_lifetime, local_static_lifetime;
+  a_boolean          record_destruction_at_end = FALSE;
   a_context          context, static_context, static_context2;
   a_context_ptr      eff_context = curr_context;
   a_boolean          local_keep_dynamic_init = FALSE;
@@ -10983,8 +10984,14 @@ do_keep_constant:
         }  /* if */
       }  /* if */
       /* For static variables (local or global), generate code to record
-         at runtime the need for a destruction later. */
-      record_needed_destruction(dip, ipdp, eff_insert_location);
+         at runtime the need for a destruction later.  The initialization is
+         complete at the end of its full-expression (CWG3100): do this after
+         the temporaries are destroyed. */
+      if (init_expr_lifetime != NULL) {
+        record_destruction_at_end = TRUE;
+      } else {
+        record_needed_destruction(dip, ipdp, eff_insert_location);
+      }  /* if */
     } else {
       /* Initializations of nonstatic variables and members of static
          aggregates (the partial-aggregate cleanup for those is more like
@@ -11053,6 +11060,9 @@ do_keep_constant:
   if (init_expr_lifetime != NULL) {
     gen_cleanup_actions(init_expr_lifetime, eff_insert_location);
     pop_context();
+    if (record_destruction_at_end) {
+      record_needed_destruction(dip, ipdp, eff_insert_location);
+    }  /* if */
   }  /* if */
   /* If this is the initialization of a local static variable and a lifetime
      surrounds that, pop the lifetime. */
