@@ -2227,6 +2227,277 @@ for parameter packs are reset.
 }  /* restore_default_template_params */
 
 
+/* The elements of the packs whose expansion a generic lambda is in
+   (`f([&](auto x) { return g(x, args, sizeof(Args)); }...)`).  The body is
+   instantiated when the lambda is called, usually after the expansion: the
+   names stood for the last or the first elements then. */
+struct a_pack_element {
+  a_symbol_ptr  symbol;
+  void          *value;
+  void          *second;
+};
+
+namespace detail {
+template<>
+struct Is_trivially_copyable_edg_impl<a_pack_element> : Integral_constant<bool, true> {
+};
+
+template<>
+struct Is_trivially_destructible_edg_impl<a_pack_element> : Integral_constant<bool, true> {
+};
+}  /* namespace detail */
+
+typedef Dyn_array<a_pack_element> a_pack_element_list;
+
+struct a_pack_element_state {
+  a_pack_element_state  *next;
+  a_scope_depth         depth;
+			/* Of the scope stack in the instantiation. */
+  a_pack_element_list       *previous;
+			/* What curr_pack_elements was. */
+  a_pack_element_list       saved;
+			/* What the symbols stood for. */
+};
+
+static Ptr_map<a_type_ptr, a_pack_element_list *>  *pack_elements_of_lambdas = NULL;
+			/* From closure classes. */
+static a_pack_element_list       *curr_pack_elements = NULL;
+			/* Those of the lambda being instantiated. */
+static a_pack_element_state  *pack_element_states = NULL;
+
+static void update_parameter_pack_symbol_values(
+			a_pack_expansion_stack_entry_ptr	pesep);
+
+
+static a_pack_element element_of(a_symbol_ptr symbol)
+/*
+Return what the symbol of a pack stands for.
+*/
+{
+  a_pack_element  result = { symbol, NULL, NULL };
+
+  if (symbol_is(symbol, sk_type)) {
+    result.value = symbol->variant.type.ptr;
+  } else if (symbol_is(symbol, sk_constant)) {
+    result.value = symbol->variant.constant;
+  } else if (symbol_is(symbol, sk_class_template)) {
+    a_template_symbol_supplement_ptr  tssp = symbol->variant.template_info;
+    result.value = tssp->variant.class_template.argument_template;
+    result.second = tssp->variant.class_template.substituted_param_template;
+  } else if (symbol_is(symbol, sk_variable)) {
+    result.value = symbol->variant.variable.ptr;
+  } else if (symbol_is(symbol, sk_field)) {
+    result.value = symbol->variant.field.ptr;
+  } else {
+    result.symbol = NULL;
+  }  /* if */
+  return result;
+}  /* element_of */
+
+
+static void set_elements(a_pack_element_list const &elements)
+/*
+Let the symbols stand for the elements.
+*/
+{
+  for (size_t i = 0; i < elements.length(); ++i) {
+    a_symbol_ptr  symbol = elements[i].symbol;
+    void          *value = elements[i].value;
+    if (symbol_is(symbol, sk_type)) {
+      symbol->variant.type.ptr = (a_type_ptr)value;
+    } else if (symbol_is(symbol, sk_constant)) {
+      symbol->variant.constant = (a_constant_ptr)value;
+    } else if (symbol_is(symbol, sk_class_template)) {
+      a_template_symbol_supplement_ptr  tssp = symbol->variant.template_info;
+      tssp->variant.class_template.argument_template = (a_symbol_ptr)value;
+      tssp->variant.class_template.substituted_param_template =
+                                           (a_template_ptr)elements[i].second;
+    } else if (symbol_is(symbol, sk_variable)) {
+      symbol->variant.variable.ptr = (a_variable_ptr)value;
+    } else {
+      symbol->variant.field.ptr = (a_field_ptr)value;
+    }  /* if */
+  }  /* for */
+}  /* set_elements */
+
+
+static void add_element(a_pack_element_list       *elements,
+                               a_pack_element const  &element)
+/*
+Add the element unless there is one of the same (inner) pack.
+*/
+{
+  if (element.symbol == NULL || element.value == NULL) return;
+  for (size_t i = 0; i < elements->length(); ++i) {
+    if ((*elements)[i].symbol == element.symbol) return;
+  }  /* for */
+  elements->push_back(element);
+}  /* add_element */
+
+
+static void add_elements_of_expansions(
+                                 a_pack_element_list                   *elements,
+                                 a_pack_expansion_stack_entry_ptr  pesep)
+/*
+Add those of the expansions, the innermost of which is given.
+*/
+{
+  for (; pesep != NULL; pesep = pesep->next) {
+    a_pack_reference_ptr  prp, arg_prp;
+    if (pesep->instantiation_descr == NULL || pesep->is_deduction) continue;
+    prp = pesep->expansion_descr->packs_referenced;
+    arg_prp = pesep->instantiation_descr->pack_status;
+    for (; prp != NULL && arg_prp != NULL;
+         prp = prp->next, arg_prp = arg_prp->next) {
+      a_symbol_ptr  symbol = NULL;
+      if (prp->kind == prk_template_param) {
+        if (arg_prp->curr_argument.template_arg != NULL) symbol = prp->symbol;
+      } else if (prp->kind == prk_variable || prp->kind == prk_binding) {
+        if (arg_prp->curr_argument.variable != NULL) {
+          symbol = arg_prp->primary_pack_symbol;
+        }  /* if */
+      } else if (prp->kind == prk_init_capture) {
+        if (arg_prp->curr_argument.field != NULL) {
+          symbol = arg_prp->primary_pack_symbol;
+        }  /* if */
+      }  /* if */
+      if (symbol != NULL) {
+        add_element(elements, element_of(symbol));
+      }  /* if */
+    }  /* for */
+  }  /* for */
+}  /* add_elements_of_expansions */
+
+
+void record_elements_around_lambda(a_type_ptr closure_class)
+/*
+Record the elements of the packs being expanded around the lambda.
+*/
+{
+  a_pack_element_list          elements;
+  a_scope_stack_entry_ptr  ssep = &scope_stack_top();
+
+  add_elements_of_expansions(&elements, pack_expansion_stack);
+  for (; ssep != NULL; ssep = previous_scope_of(ssep)) {
+    if (!scope_is(ssep, sck_template_instantiation)) continue;
+    /* (What is around other instantiations has nothing to do with them.) */
+    if (!ssep->is_generic_lambda || !ssep->in_prototype_instantiation) break;
+    add_elements_of_expansions(&elements, ssep->pack_expansion_stack);
+  }  /* for */
+  if (curr_pack_elements != NULL) {
+    for (size_t i = 0; i < curr_pack_elements->length(); ++i) {
+      add_element(&elements, (*curr_pack_elements)[i]);
+    }  /* for */
+  }  /* if */
+  if (elements.length() == 0) return;
+  if (pack_elements_of_lambdas == NULL) {
+    pack_elements_of_lambdas =
+              new_fe<Ptr_map<a_type_ptr, a_pack_element_list *> >(/*mask_width=*/5u);
+  }  /* if */
+  pack_elements_of_lambdas->map_or_replace(closure_class,
+                                         new_fe<a_pack_element_list>(elements));
+}  /* record_elements_around_lambda */
+
+
+static void enter_elements(a_type_ptr  closure_class,
+                                  a_boolean   use_existing_context)
+/*
+An instantiation begins: that of a generic lambda if closure_class is not
+NULL.  Its scopes are pushed after this.
+*/
+{
+  a_pack_element_list  *elements = NULL;
+
+  if (closure_class != NULL) {
+    if (pack_elements_of_lambdas != NULL) {
+      elements = pack_elements_of_lambdas->get(closure_class);
+    }  /* if */
+  } else if (use_existing_context) {
+    elements = curr_pack_elements;
+  }  /* if */
+  if (elements != curr_pack_elements) {
+    a_pack_element_state  *state = new_fe<a_pack_element_state>();
+    state->next = pack_element_states;
+    state->depth = NO_SCOPE_DEPTH;
+    state->previous = curr_pack_elements;
+    if (elements != NULL) {
+      for (size_t i = 0; i < elements->length(); ++i) {
+        state->saved.push_back(element_of((*elements)[i].symbol));
+      }  /* for */
+    }  /* if */
+    pack_element_states = state;
+    curr_pack_elements = elements;
+  }  /* if */
+}  /* enter_elements */
+
+
+static void update_expansions(a_pack_expansion_stack_entry_ptr pesep)
+/*
+Let the symbols stand for the elements of the expansions, the innermost of
+which is given.
+*/
+{
+  if (pesep == NULL) return;
+  update_expansions(pesep->next);
+  if (pesep->instantiation_descr != NULL && !pesep->is_deduction) {
+    update_parameter_pack_symbol_values(pesep);
+  }  /* if */
+}  /* update_expansions */
+
+
+static void refresh_elements(void)
+/*
+The end of an expansion or a scope may have changed what the symbols stand
+for.
+*/
+{
+  if (curr_pack_elements != NULL) {
+    set_elements(*curr_pack_elements);
+    update_expansions(pack_expansion_stack);
+  }  /* if */
+}  /* refresh_elements */
+
+
+static void scopes_pushed(void)
+/*
+The scopes of the instantiation are there.
+*/
+{
+  if (pack_element_states != NULL &&
+      pack_element_states->depth == NO_SCOPE_DEPTH) {
+    pack_element_states->depth = depth_scope_stack;
+    refresh_elements();
+  }  /* if */
+}  /* scopes_pushed */
+
+
+static void leave_elements(a_scope_depth depth)
+/*
+The scopes of the instantiation, the last of which had the depth, are popped.
+*/
+{
+  while (pack_element_states != NULL &&
+         pack_element_states->depth >= depth) {
+    a_pack_element_state  *state = pack_element_states;
+    pack_element_states = state->next;
+    curr_pack_elements = state->previous;
+    set_elements(state->saved);
+    refresh_elements();
+  }  /* while */
+}  /* leave_elements */
+
+
+static void reset_lambda_elements(void)
+/*
+Forget all of them, before a compilation.
+*/
+{
+  pack_elements_of_lambdas = NULL;
+  curr_pack_elements = NULL;
+  pack_element_states = NULL;
+}  /* reset_lambda_elements */
+
+
 static void reset_enclosing_pack_values(void)
 /*
 Go through the scope stack and reset the template parameters associated
@@ -2310,6 +2581,7 @@ changed by a call of reset_enclosing_pack_values).
       if (!process_enclosing_scopes) break;
     }  /* if */
   }  /* for */
+  refresh_elements();
 }  /* restore_enclosing_pack_values */
 
 
@@ -2843,6 +3115,25 @@ pointers block -- was not active on the scope stack).
 #endif /* GENERATE_MICROSOFT_IF_EXISTS_ENTRIES */
 #undef SYNC_PB_LIST
 }  /* sync_pointers_block_to_il */
+
+
+void sync_local_scopes(void)
+/*
+Local scopes were active twice (see il.c): find the ends of their
+lists again.
+*/
+{
+  a_scope_depth d;
+  for (d = depth_scope_stack; d > 0; d--) {
+    a_scope_stack_entry_ptr ssep = &scope_stack[d];
+    if (is_local_scope_kind(ssep->kind) && ssep->il_scope != NULL) {
+      sync_pointers_block_to_il(ssep->assoc_pointers_block != NULL ?
+                                    ssep->assoc_pointers_block :
+                                    &ssep->pointers_block,
+                                ssep->il_scope);
+    }  /* if */
+  }  /* for */
+}  /* sync_local_scopes */
 
 
 static a_scope_ptr push_scope_full(
@@ -3524,6 +3815,9 @@ the scope being pushed.
          declaration. */
       check_assertion(template_decl_info != NULL);
       ssep->default_name_linkage = template_decl_info->name_linkage;
+      if (ssep->default_name_linkage == nlk_none) {
+        ssep->default_name_linkage = (ssep-1)->default_name_linkage;
+      }  /* if */
       ssep->name_linkage_is_explicit = FALSE;
     } else {
       ssep->default_name_linkage = (ssep-1)->default_name_linkage;
@@ -4748,6 +5042,171 @@ static void push_simple_instantiation_scope(
                             a_template_arg_ptr		template_arg_list,
                             a_push_scope_options_set	options);
 
+/* The template arguments of what is around a lambda that is not in a
+   function body: in the signature or a default template argument of a template,
+   or in an alias template. */
+static Ptr_map<a_type_ptr, a_subst_pairs_array>  *levels_of_lambdas = NULL;
+			/* From closure classes. */
+static Ptr_map<a_template_param_ptr, a_template_decl_info_ptr>
+						 *lambda_level_infos = NULL;
+
+
+a_subst_pairs_array const  *scan_levels = NULL;
+			/* Those of the lambda being scanned again for a
+			   substitution. */
+
+
+void reset_lambda_levels(void)
+/*
+Forget all of them, before a compilation.
+*/
+{
+  levels_of_lambdas = NULL;
+  lambda_level_infos = NULL;
+  scan_levels = NULL;
+  reset_lambda_elements();
+}  /* reset_lambda_levels */
+
+
+a_subst_pairs_array levels_of_lambda(a_type_ptr closure_class)
+/*
+Return the levels recorded for the class, the outermost one first.
+*/
+{
+  a_subst_pairs_array  none;
+
+  if (levels_of_lambdas == NULL) return none;
+  return levels_of_lambdas->get(closure_class);
+}  /* levels_of_lambda */
+
+
+static void note_level_info(a_template_param_ptr params)
+/*
+Look for the declaration information of the template that has the parameters:
+it has the pack expansions of the template.
+*/
+{
+  a_template_decl_info_ptr  tdip = params->cache.decl_info;
+
+  for (a_scope_depth d = depth_scope_stack;
+       tdip == NULL && d > DEPTH_OF_FILE_SCOPE; --d) {
+    a_scope_stack_entry_ptr  ssep = &scope_stack[d];
+    if ((scope_is(ssep, sck_template_instantiation) ||
+         scope_is(ssep, sck_template_declaration)) &&
+        ssep->template_decl_info != NULL &&
+        ssep->template_decl_info->parameters == params) {
+      tdip = ssep->template_decl_info;
+    }  /* if */
+  }  /* for */
+  if (lambda_level_infos == NULL) {
+    lambda_level_infos =
+         new_fe<Ptr_map<a_template_param_ptr, a_template_decl_info_ptr> >(
+                                                            /*mask_width=*/5u);
+  }  /* if */
+  if (tdip != NULL) lambda_level_infos->map_or_replace(params, tdip);
+}  /* note_level_info */
+
+
+void add_lambda_level(a_subst_pairs_array   *levels,
+                             a_template_param_ptr  params,
+                             a_template_arg_ptr    args)
+/*
+Add a level to *levels, unless there is one for the same parameters.
+*/
+{
+  if (params == NULL || args == NULL || params->param_symbol == NULL) return;
+  for (size_t i = 0; i < levels->length(); ++i) {
+    if ((*levels)[i].params == params) return;
+  }  /* for */
+  note_level_info(params);
+  levels->push_back({ params, copy_template_arg_list(args),
+                      FALSE, FALSE, FALSE, FALSE });
+}  /* add_lambda_level */
+
+
+void record_lambda_levels(a_type_ptr                 closure_class,
+                                 a_subst_pairs_array const  &levels)
+/*
+Record what the class was made with.
+*/
+{
+  if (levels.length() == 0) return;
+  if (levels_of_lambdas == NULL) {
+    levels_of_lambdas =
+           new_fe<Ptr_map<a_type_ptr, a_subst_pairs_array> >(/*mask_width=*/5u);
+  }  /* if */
+  levels_of_lambdas->map_or_replace(closure_class, levels);
+}  /* record_lambda_levels */
+
+
+void record_levels_around_lambda(a_type_ptr closure_class)
+/*
+Record the levels of the templates being instantiated that the lambda is
+directly in.  (Those around the class or function that it is in are there
+again whenever that is.)
+*/
+{
+  a_subst_pairs_array  inner, levels;
+
+  for (a_scope_depth d = depth_scope_stack; d > DEPTH_OF_FILE_SCOPE; --d) {
+    a_scope_stack_entry_ptr  ssep = &scope_stack[d];
+    if (scope_is(ssep, sck_template_instantiation)) {
+      if (ssep->template_decl_info != NULL) {
+        add_lambda_level(&inner, ssep->template_decl_info->parameters,
+                                ssep->template_arg_list);
+      }  /* if */
+      if (ssep->is_rescan && scan_levels != NULL) {
+        for (size_t i = scan_levels->length(); i > 0; --i) {
+          add_lambda_level(&inner, (*scan_levels)[i - 1].params,
+                                  (*scan_levels)[i - 1].args);
+        }  /* for */
+      }  /* if */
+    } else if (scope_is(ssep, sck_class_struct_union) ||
+               scope_is(ssep, sck_class_reactivation)) {
+      if (!is_lambda_closure_type(ssep->assoc_type)) break;
+    } else if (!scope_is(ssep, sck_func_prototype) &&
+               !scope_is(ssep, sck_function_access) &&
+               !scope_is(ssep, sck_template_declaration)) {
+      break;
+    }  /* if */
+  }  /* for */
+  for (size_t i = inner.length(); i > 0; --i) levels.push_back(inner[i - 1]);
+  record_lambda_levels(closure_class, levels);
+}  /* record_levels_around_lambda */
+
+
+void push_lambda_level(a_template_param_ptr      params,
+                              a_template_arg_ptr        args,
+                              a_push_scope_options_set  options)
+/*
+Push an instantiation scope for the parameters.
+*/
+{
+  a_template_decl_info_ptr  tdip;
+  an_expr_stack_entry_ptr   saved_expr_stack = expr_stack;
+
+  note_level_info(params);
+  tdip = lambda_level_infos->get(params);
+  if (tdip == NULL) {
+    tdip = alloc_template_decl_info();
+    tdip->parameters = params;
+    tdip->declaration_scope = params->param_symbol->decl_scope;
+    tdip->enclosing_scope = scope_stack[DEPTH_OF_FILE_SCOPE].il_scope;
+    for (a_template_param_ptr tpp = params; tpp != NULL; tpp = tpp->next) {
+      ++tdip->n_params;
+    }  /* for */
+    lambda_level_infos->map_or_replace(params, tdip);
+  }  /* if */
+  push_simple_instantiation_scope(tdip, (a_type_ptr)NULL, (a_routine_ptr)NULL,
+                                  (a_symbol_ptr)NULL, (a_symbol_ptr)NULL,
+                                  args, options);
+  expr_stack = saved_expr_stack;  /* (The push clears it.) */
+  for (a_template_param_ptr tpp = params; tpp != NULL; tpp = tpp->next) {
+    if (tpp->is_pack) scope_stack_top().in_variadic_template = TRUE;
+  }  /* for */
+}  /* push_lambda_level */
+
+
 static void reactivate_variable_context(a_template_decl_info_ptr  decl_info,
                                         a_symbol_ptr              var_sym,
                                         a_push_scope_options_set  options)
@@ -5776,11 +6235,26 @@ class to be defined.
     /* A real instantiation of a generic lambda.  If we are still in the
        function in which the lambda was defined, use the existing context. */
     if (lambda_scope->depth_in_scope_stack == orig_depth &&
+        levels_of_lambda(lambda_class).length() == 0 &&
         orig_depth != DEPTH_OF_FILE_SCOPE) {
       use_existing_context = TRUE;
     }  /* if */
     is_real_lambda_instantiation = TRUE;
     options |= PS_IS_GENERIC_LAMBDA;
+  }  /* if */
+  enter_elements(is_real_lambda_instantiation ? lambda_class : NULL,
+                        use_existing_context);
+  if (!use_existing_context && is_real_lambda_instantiation) {
+    /* The levels are not those of the class around it. */
+    a_subst_pairs_array  levels = levels_of_lambda(lambda_class);
+    for (size_t i = 0; enclosing_tdip != NULL && i < levels.length(); ) {
+      if (levels[i].params == enclosing_tdip->parameters) {
+        enclosing_tdip = enclosing_tdip->enclosing_template_decl;
+        i = 0;
+      } else {
+        ++i;
+      }  /* if */
+    }  /* for */
   }  /* if */
   if (!use_existing_context) {
     a_template_decl_info_ptr  enclosing_variable_tdip = NULL;
@@ -5829,6 +6303,12 @@ class to be defined.
                                  tssp->cache->decl_info->variable_instance_sym,
                                  options);
     }  /* if */
+    if (is_real_lambda_instantiation) {
+      a_subst_pairs_array  levels = levels_of_lambda(lambda_class);
+      for (size_t i = 0; i < levels.length(); ++i) {
+        push_lambda_level(levels[i].params, levels[i].args, options);
+      }  /* for */
+    }  /* if */
   }  /* if */
   if (is_template) {
     a_scope_stack_entry_ptr	ssep = &scope_stack_top();
@@ -5838,6 +6318,11 @@ class to be defined.
       /* For a generic lambda, push the closure class.  Don't push it if it
          is already the current scope, which can happen sometimes as part of
          the pushing of the instantiation context above. */
+      if (!use_existing_context &&
+          levels_of_lambda(lambda_class).length() != 0) {
+        /* (The class around it is there already, below the levels.) */
+        push_single_class_reactivation_scope(lambda_class, PS_NO_OPTIONS);
+      } else
       push_class_reactivation_scope(lambda_class,
                                     /*extend_namespace=*/FALSE);
     }  /* if */
@@ -5949,6 +6434,8 @@ class to be defined.
 
   /* Return TRUE if a scope was pushed. */
   a_boolean scope_pushed = depth_scope_stack != orig_depth;
+  scopes_pushed();
+  if (!scope_pushed) leave_elements(depth_scope_stack);
   if (scope_pushed) {
     a_scope_stack_entry_ptr ssep = &scope_stack_top();
 
@@ -6002,7 +6489,9 @@ push_template_instantiation_scope.
     /* Pop scopes until the depth of the scope stack is equal to orig_depth,
        which is the depth before any of the instantiation context scopes were
        pushed. */
+    a_scope_depth  orig_scope_depth = depth_scope_stack;
     while (orig_depth < depth_scope_stack) pop_scope();
+    leave_elements(orig_scope_depth);
     /* Restore the original value of the depth of the innermost scope that
        affects access control.  This is necessary because the scope fixup
        routine used when an instantiation scope is pushed may adjust some
@@ -10448,6 +10937,7 @@ being popped.
     /* Restore the original pack expansion stack before a template declaration
        or instantiation scope was pushed. */
     pack_expansion_stack = ssep->pack_expansion_stack;
+    refresh_elements();
     if (pack_expansion_stack != NULL &&
         pack_expansion_stack->instantiation_descr != NULL) {
       /* Restore the state of any parameter pack parameters. */
@@ -15140,6 +15630,7 @@ of the front end.
   avail_pack_expansion_stack_entries = NULL;
   avail_pack_expansion_descrs = NULL;
   avail_pack_references = NULL;
+  reset_lambda_levels();
   avail_pack_instantiation_descrs = NULL;
 #if NEED_NAME_MANGLING
   avail_collision_tables = NULL;

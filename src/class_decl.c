@@ -35419,9 +35419,8 @@ NULL in such cases.
       }  /* if */
     }  /* if */
   } else {
-    /* Severe errors prevented the creation of a call operator.  Don't return
-       a lambda. */
-    check_assertion(is_at_least_one_error());
+    check_assertion(is_at_least_one_error() ||
+                    (expr_stack != NULL && expr_stack->any_suppressed_error));
     *p_lambda = NULL;
   }  /* if */
 }  /* finish_lambda_routine_processing */
@@ -35860,6 +35859,10 @@ there are at least two captures.
 }  /* order_capture_fields */
 
 
+extern an_expr_stack_entry_ptr lambda_rescan;  /* In il.c */
+void record_levels_around_lambda(a_type_ptr closure_class);
+void record_elements_around_lambda(a_type_ptr closure_class);
+
 a_lambda_ptr scan_lambda(void)
 /*
 Scan a C++11 lambda construct and return a pointer to an a_lambda entry
@@ -35936,6 +35939,10 @@ For example:
   lambda->closure_class = closure_class =
                  make_closure_class(decl_level, &lambda->start_position,
                                     bad_scope);
+  record_elements_around_lambda(closure_class);
+  if (!class_type_supp(closure_class)->defined_in_variable_initializer) {
+    record_levels_around_lambda(closure_class);
+  }  /* if */
   record_start_of_lambda_header(lambda);
   /* Scan the lambda capture list. */
   (void)get_token();
@@ -35973,6 +35980,16 @@ For example:
 #endif /* NEED_NAME_MANGLING */
   /* Fill in the capture fields information for the explicit captures. */
   decl_lambda_capture_fields(lambda, /*init_captures=*/FALSE);
+  if (lambda_rescan != NULL && expr_stack != NULL &&
+      expr_stack->prev == lambda_rescan && lambda->lambda_routine != NULL &&
+      (expr_stack->any_suppressed_error ||
+       is_or_contains_error_type(lambda->lambda_routine->type))) {
+    expr_stack->any_suppressed_error = TRUE;
+    if (!lambda->is_generic) {
+      lambda->lambda_routine->type->variant.routine.return_type = void_type();
+      lambda->lambda_routine = NULL;
+    }  /* if */
+  }  /* if */
   if (lambda->is_generic) {
     /* For generic lambdas, perform a prototype instantiation of the lambda
        body. */

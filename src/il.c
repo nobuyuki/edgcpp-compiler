@@ -20500,6 +20500,258 @@ TRUE.
 }  /* substituted_cast_is_valid */
 
 
+extern void sync_local_scopes(void);  /* In scope_stk.c */
+
+an_expr_stack_entry_ptr lambda_rescan;  /* That of the scan */
+
+static a_boolean requires_in_expansion(
+                                    an_expr_node_ptr      expr,
+                                    a_template_arg_ptr    template_arg_list,
+                                    a_template_param_ptr  template_param_list,
+                                    a_ctws_options_set    options,
+                                    a_ctws_state_ptr      ctws_state,
+                                    a_boolean             *value)
+/*
+Expr is a requires-expression met in the substitution of
+template_arg_list for template_param_list, one of several levels.  Its own
+substitution is put off to the last level; but in a pack expansion (such as
+a fold) the elements of the packs it names would not be known then.  If
+there is one and the arguments of all levels are known, do it now for all of
+them, set *value to whether it is satisfied and return TRUE.
+*/
+{
+  a_subst_frame  *frame = NULL;
+  size_t              level = 0;
+
+  if (pack_expansion_stack == NULL || !pack_expansion_stack->is_rescan ||
+      !(options & CTWS_MAY_BE_RESCANNED) ||
+      (options & (CTWS_ADJUST_COORDINATES | CTWS_ALIAS_DEDUCTION_GUIDE)) ||
+      !requires_expr_substs->get(expr).is_empty()) {
+    return FALSE;
+  }  /* if */
+  /* The frame with the most levels: those within it leave out the outermost,
+     which comes last. */
+  for (a_subst_frame *f = a_subst_frame::top; f != NULL; f = f->previous) {
+    size_t  n = f->pairs.length(), i = 0;
+    if (frame != NULL && n <= frame->pairs.length()) continue;
+    while (i < n && f->pairs[i].params != template_param_list) ++i;
+    if (i < n && (frame == NULL || f->pairs[i].args == frame->pairs[level].args)) {
+      frame = f;
+      level = i;
+    }  /* if */
+  }  /* for */
+  if (level == 0) return FALSE;
+  if (template_arg_list_is_dependent(template_arg_list)) {
+    return FALSE;
+  }  /* if */
+  a_subst_pairs_array  pairs;
+  for (size_t i = 0; i <= level; ++i) {
+    a_subst_pairs_descr  pair = frame->pairs[i];
+    if (i == level) {
+      /* (The copy that tells the elements of the expansion.) */
+      pair.args = template_arg_list;
+    } else if (pair.adjust_coordinates || pair.alias_deduction_guide ||
+               template_arg_list_is_dependent(pair.args)) {
+      return FALSE;
+    }  /* if */
+    pairs.push_back(pair);
+  }  /* for */
+  a_boolean  saved = scope_stack_top().in_nonreal_instantiation;
+  scope_stack_top().in_nonreal_instantiation = frame->nonreal;
+  *value = requires_expr_satisfied_full(expr, pairs, ctws_state);
+  scope_stack_top().in_nonreal_instantiation = saved;
+  return TRUE;
+}  /* requires_in_expansion */
+
+
+/* What the symbol of a template parameter stands for. */
+struct a_saved_level_param {
+  a_symbol_ptr    symbol;
+  a_type_ptr      type;
+  a_constant_ptr  constant;
+  a_symbol_ptr    argument_template;
+  a_template_ptr  substituted_param_template;
+  a_boolean       not_visible;
+};
+
+namespace detail {
+template<>
+struct Is_trivially_copyable_edg_impl<a_saved_level_param> : Integral_constant<bool, true> {
+};
+
+template<>
+struct Is_trivially_destructible_edg_impl<a_saved_level_param> : Integral_constant<bool, true> {
+};
+}  /* namespace detail */
+
+typedef Dyn_array<a_saved_level_param> a_saved_level_param_list;
+
+/* In scope_stk.c. */
+void reset_lambda_levels(void);
+a_subst_pairs_array levels_of_lambda(a_type_ptr closure_class);
+extern a_subst_pairs_array const  *scan_levels;
+void add_lambda_level(a_subst_pairs_array   *levels,
+                             a_template_param_ptr  params,
+                             a_template_arg_ptr    args);
+void record_lambda_levels(a_type_ptr                 closure_class,
+                                 a_subst_pairs_array const  &levels);
+void push_lambda_level(a_template_param_ptr      params,
+                              a_template_arg_ptr        args,
+                              a_push_scope_options_set  options);
+
+
+static a_subst_pairs_array levels_outside(a_type_ptr closure_class)
+/*
+Return the levels around the lambda other than those being substituted: those
+that it was made with, and those of the class that it is in, as the lambda made
+from it is not in that class.
+*/
+{
+  a_subst_pairs_array  result, made = levels_of_lambda(closure_class);
+  a_scope_ptr          scope = get_parent_scope_of(closure_class);
+
+  if (scope != NULL && scope_is(scope, sck_class_struct_union) &&
+      !is_lambda_closure_type(scope->variant.assoc_type)) {
+    get_all_class_subst_pairs(scope->variant.assoc_type, &result);
+  }  /* if */
+  for (size_t i = 0; i < made.length(); ++i) {
+    add_lambda_level(&result, made[i].params, made[i].args);
+  }  /* for */
+  return result;
+}  /* levels_outside */
+
+
+static void save_params(a_template_param_ptr  params,
+                               a_saved_level_param_list   *saved)
+/*
+Add what the symbols of the parameters stand for to *saved.
+*/
+{
+  for (a_template_param_ptr tpp = params; tpp != NULL; tpp = tpp->next) {
+    a_symbol_ptr        sym = tpp->param_symbol;
+    a_saved_level_param  s = { sym, NULL, NULL, NULL, NULL,
+                              (a_boolean)sym->template_param_not_visible };
+    if (symbol_is(sym, sk_type)) {
+      s.type = sym->variant.type.ptr;
+    } else if (symbol_is(sym, sk_constant)) {
+      s.constant = sym->variant.constant;
+    } else if (symbol_is(sym, sk_class_template)) {
+      s.argument_template = sym->variant.template_info->variant.class_template.argument_template;
+      s.substituted_param_template =
+          sym->variant.template_info->variant.class_template.substituted_param_template;
+    }  /* if */
+    saved->push_back(s);
+  }  /* for */
+}  /* save_params */
+
+
+static int push_other_levels(a_template_arg_ptr    template_arg_list,
+                                    a_template_param_ptr  template_param_list,
+                                    a_saved_level_param_list   *saved,
+                                    a_boolean             *final,
+                                    a_subst_pairs_array   *levels)
+/*
+The lambda about to be scanned again for the given substitution may be in the
+scope of other template parameters, with substitutions of their own done
+before or after this one.  Make those known too, as the scan needs all of
+them.  Return the number of scopes pushed; *saved gets what
+restore_other_levels needs.  Set *final to TRUE if no level is left
+that could change the lambda: it is not to be scanned again then, as that
+would make another closure class than the one that the expression around it
+was resolved for (`f([](T x, U y) {})` calls `f<closure>`).  The levels are
+added to *levels.
+*/
+{
+  a_subst_pairs_array const  *pairs = NULL;
+  a_boolean                  nonreal = FALSE;
+  int                        pushed = 0;
+
+  for (a_subst_frame *f = a_subst_frame::top; f != NULL; f = f->previous) {
+    if (pairs != NULL && f->pairs.length() <= pairs->length()) continue;
+    for (size_t i = 0; i < f->pairs.length(); ++i) {
+      if (f->pairs[i].params == template_param_list && f->pairs[i].args == template_arg_list) {
+        pairs = &f->pairs;
+        nonreal = f->nonreal;
+        break;
+      }  /* if */
+    }  /* for */
+  }  /* for */
+  if (pairs == NULL) {
+    if (template_param_list != NULL && template_arg_list != NULL &&
+        template_param_list->param_symbol != NULL &&
+        template_param_list->cache.decl_info == NULL) {
+      /* The parameters are in a scope already, but do not stand for the
+         arguments in all cases. */
+      save_params(template_param_list, saved);
+      update_template_param_symbols(template_param_list, template_arg_list,
+                                    /*partial_argument_list=*/TRUE);
+    }  /* if */
+    add_lambda_level(levels, template_param_list, template_arg_list);
+    return 0;
+  }  /* if */
+  for (size_t i = 0; i < pairs->length(); ++i) {
+    add_lambda_level(levels, (*pairs)[i].params, (*pairs)[i].args);
+  }  /* for */
+  for (size_t i = 0; i < pairs->length(); ++i) {
+    a_subst_pairs_descr const  *spd = &(*pairs)[i];
+    a_template_param_ptr       params = spd->params;
+    a_boolean                  has_scope;
+    if (params == NULL || spd->args == NULL || params->param_symbol == NULL) continue;
+    has_scope = params->cache.decl_info != NULL;
+    /* (The caller does this one itself when it can push its scope.) */
+    if (params == template_param_list && has_scope) continue;
+    save_params(params, saved);
+    if (has_scope) {
+      push_template_declaration_scope_full(params->cache.decl_info,
+                                           params->param_symbol->decl_scope,
+                                           /*is_template_template_param=*/FALSE,
+                                           /*is_template_param_rescan=*/FALSE);
+      scope_stack_top().is_reactivation = TRUE;
+      ++pushed;
+    }  /* if */
+    /* (Otherwise the parameters are visible already, in the scopes of the
+       template whose constraint it is.) */
+    update_template_param_symbols(params, spd->args);
+  }  /* for */
+  if (pairs->length() > 1) {
+    *final = TRUE;
+    for (size_t i = 0; i < pairs->length(); ++i) {
+      if (template_arg_list_is_dependent((*pairs)[i].args)) *final = FALSE;
+    }  /* for */
+    if (*final) {
+      /* Classes are the real ones, as when the last level is done. */
+      scope_stack_top().in_nonreal_instantiation = nonreal;
+    }  /* if */
+  }  /* if */
+  return pushed;
+}  /* push_other_levels */
+
+
+static void restore_other_levels(int                        pushed,
+                                        a_saved_level_param_list const  &saved)
+/*
+Undo push_other_levels.
+*/
+{
+  for (; pushed > 0; --pushed) pop_scope();
+  for (size_t i = 0; i < saved.length(); ++i) {
+    a_saved_level_param const  &s = saved[i];
+    if (symbol_is(s.symbol, sk_type)) {
+      s.symbol->variant.type.ptr = s.type;
+    } else if (symbol_is(s.symbol, sk_constant)) {
+      s.symbol->variant.constant = s.constant;
+    } else if (symbol_is(s.symbol, sk_class_template)) {
+      s.symbol->variant.template_info->variant.class_template.argument_template = s.argument_template;
+      s.symbol->variant.template_info->variant.class_template.substituted_param_template =
+          s.substituted_param_template;
+    }  /* if */
+    s.symbol->template_param_not_visible = s.not_visible;
+  }  /* for */
+}  /* restore_other_levels */
+
+
+
+
 static an_expr_node_ptr copy_template_param_lambda_expr(
                                   an_expr_node_ptr       expr,
                                   a_template_arg_ptr     template_arg_list,
@@ -20520,18 +20772,24 @@ copy_template_param_expr for the parameter descriptions.
   an_expr_node_ptr    expr_copy = NULL;
   a_lambda_ptr        lambda = expr->variant.init.source.lambda;
   a_type_ptr          closure_class = lambda->closure_class;
+  a_boolean           is_final_rescan = FALSE;
   a_token_cache_ptr   tokens;
 
   /* First, do a preliminary substitution on the lambda's routine type so that
      any SFINAE-able substitution failure is reported as a deduction failure
      here rather than as a hard error during the re-scanning of the tokens. */
+  if (!class_type_supp(skip_typerefs(closure_class))
+                                       ->is_generic_lambda_closure_class)
   (void)copy_type_with_substitution(lambda->lambda_routine->type,
                                     template_arg_list, template_param_list,
                                     source_pos, options,
                                     copy_error, ctws_state);
   if (*copy_error) goto done;
   tokens = cached_lambdas->get(closure_class);
-  if (tokens == NULL) {
+  if (tokens == NULL &&
+      !closure_class->variant.class_struct_union.is_nonreal_class) {
+    expr_copy = expr;
+  } else if (tokens == NULL) {
     /* No cached tokens were recorded for this lambda (this can happen in
        severe error cases).  Substitution cannot proceed. */
     subst_fail(*copy_error);
@@ -20554,6 +20812,26 @@ copy_template_param_expr for the parameter descriptions.
     expr_stack_entry.suppress_diagnostics = TRUE;
     expr_stack_entry.possible_rescan_context = TRUE;
     push_lexical_state_stack();
+    a_saved_level_param_list other_level_params;
+    a_scope_depth orig_scope_depth = depth_scope_stack;
+    a_boolean saved_in_nonreal = scope_stack_top().in_nonreal_instantiation;
+    /* What the lambda was made with, with the arguments substituted. */
+    a_subst_pairs_array outer_levels = levels_outside(closure_class);
+    a_subst_pairs_array rescan_levels;
+    for (size_t i = 0; i < outer_levels.length(); ++i) {
+      rescan_levels.push_back(outer_levels[i]);
+      rescan_levels[i].args = copy_template_arg_list_with_substitution(
+          (a_symbol_ptr)NULL, outer_levels[i].args, outer_levels[i].params,
+          outer_levels[i].params, template_arg_list, template_param_list,
+          source_pos, options, copy_error, ctws_state);
+    }  /* for */
+    int num_levels_pushed = push_other_levels(template_arg_list, template_param_list,
+                                                 &other_level_params, &is_final_rescan,
+                                                 &rescan_levels);
+    for (size_t i = 0; i < outer_levels.length(); ++i) {
+      push_lambda_level(outer_levels[i].params, rescan_levels[i].args,
+                               PS_IS_RESCAN | (saved_in_nonreal ? PS_NONREAL_INSTANTIATION : 0));
+    }  /* for */
     if (template_param_list != NULL &&
         template_param_list->cache.decl_info != NULL &&
         template_param_list->param_symbol != NULL) {
@@ -20610,11 +20888,35 @@ copy_template_param_expr for the parameter descriptions.
       }  /* for */
       if (active_enclosing_scope != NULL) {
         an_expr_stack_entry_ptr saved_curr_expr_stack = expr_stack;
+        /* The instantiation scope around the function. */
+        a_template_decl_info_ptr instance_tdip = NULL;
+        a_scope_ptr instance_scope = active_enclosing_scope;
+        while (instance_scope != NULL && scope_is(instance_scope, sck_block)) {
+          instance_scope = instance_scope->parent;
+        }  /* while */
+        if (instance_scope != NULL && scope_is(instance_scope, sck_function)) {
+          a_routine_ptr instance_rp = instance_scope->variant.routine.ptr;
+          if (instance_rp != NULL && instance_rp->is_template_function &&
+              !instance_rp->is_specialized &&
+              instance_rp->template_arg_list != NULL) {
+            for (a_scope_depth e = d; e > 0; e--) {
+              a_scope_stack_entry_ptr ssep = &scope_stack[e];
+              if (scope_is(ssep, sck_template_instantiation) &&
+                  ssep->template_arg_list == instance_rp->template_arg_list) {
+                instance_tdip = ssep->template_decl_info;
+                enclosing_rp = instance_rp;
+                break;
+              }  /* if */
+            }  /* for */
+          }  /* if */
+        }  /* if */
+        is_final_rescan |= !scope_stack[d].in_prototype_instantiation &&
+                        !scope_stack[d].in_nonreal_instantiation;
         scope_depth_before_local_reactivation = depth_scope_stack;
-        reactivate_local_context(/*decl_info=*/(a_template_decl_info_ptr)NULL,
+        reactivate_local_context(instance_tdip,
                                  active_enclosing_scope, /*instance_sym=*/NULL,
                                  /*assoc_type=*/NULL, enclosing_rp,
-                                 PS_NO_OPTIONS);
+                                 PS_IS_GENERIC_LAMBDA);
         /* push_scope_full clears the global expression stack when it
            pushes an sck_function scope.  Since we are rescanning in an
            already-active expression context, restore it. */
@@ -20622,7 +20924,14 @@ copy_template_param_expr for the parameter descriptions.
       }  /* if */
     }  /* if */
     rescan_persistent_reusable_cache(tokens);
+    an_expr_stack_entry_ptr saved_rescan = lambda_rescan;
+    lambda_rescan = expr_stack;
+    a_subst_pairs_array const *saved_levels = scan_levels;
+    scan_levels = &rescan_levels;
     scan_lambda_expression(&result_operand);
+    lambda_rescan = saved_rescan;
+    scan_levels = saved_levels;
+    a_boolean rescan_failed = expr_stack->any_suppressed_error;
     if (is_immediate_class_type(result_operand.type) &&
         is_lambda_closure_type(result_operand.type)) {
       /* Pushing a template declaration scope above (to reactivate the
@@ -20631,6 +20940,9 @@ copy_template_param_expr for the parameter descriptions.
          argument deduction, we get a spuriously nonreal class even when we
          didn't push the template declaration scope above.  Just reset
          the flag here. */
+      cached_lambdas->map_or_replace(result_operand.type,
+                                     is_final_rescan ? (a_token_cache_ptr)NULL : tokens);
+      record_lambda_levels(result_operand.type, rescan_levels);
       result_operand.type->variant.class_struct_union.is_nonreal_class = FALSE;
     }  /* if */
     flush_past_token_cache_terminator();
@@ -20639,14 +20951,18 @@ copy_template_param_expr for the parameter descriptions.
       while (depth_scope_stack > scope_depth_before_local_reactivation) {
         pop_scope();
       }  /* while */
+      sync_local_scopes();
     }  /* if */
     if (pushed_template_decl_scope) {
       pop_scope();
     }  /* if */
+    for (size_t i = 0; i < outer_levels.length(); ++i) pop_scope();
+    restore_other_levels(num_levels_pushed, other_level_params);
+    scope_stack[orig_scope_depth].in_nonreal_instantiation = saved_in_nonreal;
     pop_lexical_state_stack();
     pop_expr_stack();
     restore_expr_stack(saved_expr_stack);
-    if (is_error_operand(&result_operand)) {
+    if (rescan_failed || is_error_operand(&result_operand)) {
       subst_fail(*copy_error);
     } else {
       expr_copy = expr_node_from_operand(&result_operand);
@@ -34555,6 +34871,9 @@ can be redone to compile more than one source file in a single invocation
 of the front end.
 */
 {
+  a_subst_frame::top = NULL;
+  a_constraint_element::next = NULL;
+  lambda_rescan = NULL;
   last_routine_scope_variable_found = NULL;
 #if DEBUG
   num_shareable_constants                = 0;

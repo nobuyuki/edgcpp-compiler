@@ -3415,6 +3415,48 @@ extern unsigned long show_expr_space_used(void);
 extern void check_all_init_component_entries_freed(void);
 #endif /* CHECKING && DEBUG */
 
+/* The substitutions in progress that have several levels of template
+   parameters. */
+struct a_subst_frame {
+  a_subst_pairs_array const  &pairs;
+  a_subst_frame         *previous;
+  a_boolean                  nonreal;  /* What the last level is done in. */
+  static a_subst_frame  *top;
+  a_subst_frame(a_subst_pairs_array const &p) : pairs(p), previous(top),
+      nonreal(scope_stack_top().in_nonreal_instantiation) { top = this; }
+  ~a_subst_frame() { top = previous; }
+  a_subst_frame(a_subst_frame const &) = delete;
+  a_subst_frame &operator=(a_subst_frame const &) = delete;
+};
+
+/* Makes all but the last level of a substitution nonreal, and
+   restores what there was at the end. */
+struct a_level_reality {
+  a_boolean  saved;
+  a_level_reality() : saved(scope_stack_top().in_nonreal_instantiation) {}
+  ~a_level_reality() { scope_stack_top().in_nonreal_instantiation = saved; }
+  void set(size_t level) {
+    scope_stack_top().in_nonreal_instantiation = level > 1 ? (a_boolean)TRUE : saved;
+  }
+  a_level_reality(a_level_reality const &) = delete;
+  a_level_reality &operator=(a_level_reality const &) = delete;
+};
+
+/* The element of the packs of an expansion that the next type
+   constraint is to be checked for. */
+struct a_constraint_element {
+  a_pack_expansion_descr_ptr        pedp;
+  uint32_t                          index;
+  uint32_t                          count;
+  static a_constraint_element  *next;
+};
+
+a_pack_expansion_stack_entry_ptr push_constraint_element(
+                                    a_pack_expansion_descr_ptr  pedp,
+                                    a_subst_pairs_array const   &subst_pairs,
+                                    uint32_t                    index,
+                                    uint32_t                    count);
+
 extern void exprutil_one_time_init(void);
 
 extern void exprutil_trans_unit_init(void);

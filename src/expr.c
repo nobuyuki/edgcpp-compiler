@@ -43213,7 +43213,8 @@ Scan a C++ lambda expression, e.g., something like
   expr_stack_entry.current_lambda_in_header = NULL;
   /* Scan the lambda. */
   lambda = scan_lambda();
-  if (lambda == NULL || err) {
+  if (lambda == NULL || lambda->lambda_routine == NULL ||
+      err) {
     /* Some serious error was previously detected. */
     make_error_operand(result);
   } else if (lambda_allowed_in_uneval_context &&

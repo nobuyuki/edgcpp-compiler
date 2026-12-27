@@ -11798,6 +11798,96 @@ type; otherwise, parent_type is NULL.
   return result;
 }  /* template_param_constraint_satisfied */
 
+static a_pack_expansion_descr_ptr constraint_expansion(
+                                              a_symbol_ptr          template_sym,
+                                              a_template_param_ptr  tpp)
+/*
+If tpp stands for the "auto" of a parameter pack whose type names other
+packs, as in "same<B> auto... b", return the expansion they are in, else NULL.
+*/
+{
+  a_param_type_ptr  ptp;
+
+  if (!tpp->is_pack || !is_simple_function_or_template_symbol(template_sym) ||
+      !symbol_is(tpp->param_symbol, sk_type) ||
+      !type_is(tpp->variant.type, tk_template_param) ||
+      !tpp->variant.type->variant.template_param.is_auto_param ||
+      tpp->variant.type->variant.template_param.extra_info->constraint.type_constraint == NULL) {
+    return NULL;
+  }  /* if */
+  ptp = function_type_params(skip_typerefs(
+      template_sym->variant.template_info->variant.function.routine->type));
+  for (; ptp != NULL; ptp = ptp->next) {
+    if (ptp->pack_expansion_descr != NULL) {
+      a_pack_reference_ptr  prp = ptp->pack_expansion_descr->packs_referenced;
+      a_boolean             is_this_one = FALSE, others = FALSE;
+      for (; prp != NULL; prp = prp->next) {
+        if (prp->kind == prk_template_param &&
+            prp->symbol->token_sequence_number ==
+                                   tpp->param_symbol->token_sequence_number) {
+          is_this_one = TRUE;
+        } else {
+          others = TRUE;
+        }  /* if */
+      }  /* for */
+      if (is_this_one) return others ? ptp->pack_expansion_descr : NULL;
+    }  /* if */
+  }  /* for */
+  return NULL;
+}  /* constraint_expansion */
+
+
+static a_boolean auto_pack_constraints_satisfied(
+                                              a_symbol_ptr          template_sym,
+                                              a_template_param_ptr  tpp,
+                                              a_template_param_ptr  params,
+                                              a_template_arg_ptr    args,
+                                              a_type_ptr            parent_type,
+                                              a_source_position     *diag_pos,
+                                              a_boolean             only_if_empty)
+/*
+Check the constraint of tpp for all the arguments of its pack if it
+names other packs: each argument with the elements of those at its place.
+There must be as many.  If only_if_empty is TRUE, do so only if the pack has no
+arguments, that is, check that the others have no elements either.
+*/
+{
+  a_pack_expansion_descr_ptr  pedp = constraint_expansion(template_sym, tpp);
+  a_subst_pairs_array         subst_pairs(1);
+  a_template_param_ptr        param;
+  a_template_arg_ptr          tap;
+  uint32_t                    count = 0, index = 0;
+  a_boolean                   result = TRUE;
+  a_pack_expansion_stack_entry_ptr  pesep;
+
+  if (pedp == NULL) return TRUE;
+  if (parent_type != NULL) get_all_class_subst_pairs(parent_type, &subst_pairs);
+  subst_pairs.push_back(a_subst_pairs_descr{ params, args, FALSE, FALSE, FALSE, FALSE });
+  for (size_t i = 0; i < subst_pairs.length(); ++i) {
+    if (template_arg_list_is_dependent(subst_pairs[i].args)) return TRUE;
+  }  /* for */
+  begin_template_arg_list_traversal(params, args, &param, &tap);
+  for (; tap != NULL; advance_to_next_template_arg(&param, &tap)) {
+    if (param == tpp) ++count;
+  }  /* for */
+  if (only_if_empty && count > 0) return TRUE;
+  pesep = push_constraint_element(pedp, subst_pairs, count, count);
+  if (pesep == NULL) return FALSE;
+  abandon_potential_pack_expansion_context(pesep);
+  begin_template_arg_list_traversal(params, args, &param, &tap);
+  for (; result && tap != NULL; advance_to_next_template_arg(&param, &tap)) {
+    if (param != tpp) continue;
+    /* (check_type_constraint takes it: it pushes a scope, in which what is on
+       the stack of pack expansions now is not seen.) */
+    a_constraint_element  element = { pedp, index++, count };
+    a_constraint_element::next = &element;
+    result = template_param_constraint_satisfied(tpp->variant.type, tap->variant.type,
+                                                 args, params, parent_type, diag_pos);
+    a_constraint_element::next = NULL;
+  }  /* for */
+  return result;
+}  /* auto_pack_constraints_satisfied */
+
 
 a_boolean check_template_constraints(a_symbol_ptr        template_sym,
                                      a_template_arg_ptr  args,
@@ -18701,7 +18791,10 @@ ctws_state, see copy_type_with_substitution.
   /* As packs are expanded during the first substitution, it is essential that
      we start substituting from the innermost level.  This ensures that all
      enclosing template argument lists are available during pack expansion. */
+  a_subst_frame levels_frame(subst_pairs);
+  a_level_reality reality_of_level;
   for (size_t i = subst_pairs.length(); i > 0 && !*copy_error; --i) {
+    reality_of_level.set(i);
     a_subst_pairs_descr const  *spd = &subst_pairs[i - 1];
     a_ctws_options_set         all_options = options;
     if (i > 1) all_options |= CTWS_MAY_BE_RESCANNED;
@@ -18728,7 +18821,10 @@ have been substituted as described by subst_pairs.  For source_pos, options,
 copy_error, and ctws_state, see copy_type_with_substitution.
 */
 {
+  a_subst_frame levels_frame(subst_pairs);
+  a_level_reality reality_of_level;
   for (size_t i = subst_pairs.length(); i > 0 && !*copy_error; --i) {
+    reality_of_level.set(i);
     a_subst_pairs_descr const  *spd = &subst_pairs[i - 1];
     a_ctws_options_set         all_options = options;
     if (i > 1) all_options |= CTWS_MAY_BE_RESCANNED;
@@ -18763,9 +18859,12 @@ copy_template_arg_list_with_substitution.
   a_template_arg_ptr  new_args = NULL;
 
   if (levels != 0) {
+  a_subst_frame levels_frame(subst_pairs);
+  a_level_reality reality_of_level;
     for (size_t i = levels; i > 0 && !*copy_error; --i) {
       a_subst_pairs_descr const  *spd = &subst_pairs[i - 1];
       a_ctws_options_set         all_options = options;
+    reality_of_level.set(i);
       if (i > 1) all_options |= CTWS_MAY_BE_RESCANNED;
       if (spd->adjust_coordinates) all_options |= CTWS_ADJUST_COORDINATES;
       if (spd->alias_deduction_guide) all_options |=CTWS_ALIAS_DEDUCTION_GUIDE;

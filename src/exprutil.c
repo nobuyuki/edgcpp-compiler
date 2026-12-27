@@ -26967,6 +26967,8 @@ block pointer.
   return result;
 }  /* is_substituted_concept_satisfied */
 
+a_subst_frame *a_subst_frame::top;
+a_constraint_element *a_constraint_element::next;
 
 a_boolean constraint_satisfied_full(an_expr_node_ptr           constraint,
                                     a_subst_pairs_array const  &subst_pairs,
@@ -26991,6 +26993,7 @@ ctws_state is a substitution state block pointer; it is NULL by default.
 p_fatal and p_copy_error are NULL by default.
 */
 {
+  a_subst_frame levels_frame(subst_pairs);
   a_boolean  result = TRUE, fatal = FALSE, diagnose_here = (p_fatal == NULL),
              copy_error = FALSE;
 
@@ -27342,6 +27345,7 @@ constant value, record that value in *cp.  If the substitution fails at any
 stage, set *p_err to TRUE.
 */
 {
+  a_subst_frame levels_frame(subst_pairs);
   a_constant_ptr     allocated_cp = NULL;
   size_t             levels = subst_pairs.length();
   a_source_position  *pos = &expr->position;
@@ -27521,6 +27525,7 @@ subst_pairs is successful.  ctws_state is a substitution state block pointer
 */
 {
   a_boolean         result = TRUE, copy_error = FALSE;
+  a_subst_frame levels_frame(subst_pairs);
   an_expr_node_ptr  req = requires_expr->variant.requires_expr.requirements;
   a_param_type_ptr  ptp = requires_expr->variant.requires_expr.parameters;
   int32_t           saved_routine_type_levels;
