@@ -3746,6 +3746,25 @@ Convert unsigned_value to a floating-point value of kind "kind" in
 }  /* fp_host_large_unsigned_to_float */
 
 
+a_boolean fp_magnitude(a_float_kind            kind,
+                              an_internal_float_value *float_value,
+                              a_host_large_unsigned   *high,
+                              a_host_large_unsigned   *low)
+/*
+The integral part of the magnitude of *float_value, exactly, as
+*high * 2^64 + *low.  FALSE if it is not less than 2^128.
+*/
+{
+  a_host_fp_value   temp = fetch_host_fp_value(kind, float_value);
+  a_host_fp_value   limit = (a_host_fp_value)18446744073709551616.0;
+  if (temp < 0) temp = -temp;
+  if (!(temp < limit * limit)) return FALSE;
+  *high = (a_host_large_unsigned)(temp / limit);
+  *low = (a_host_large_unsigned)(temp - (a_host_fp_value)*high * limit);
+  return TRUE;
+}  /* fp_magnitude */
+
+
 void fp_to_host_large_integer(
 			a_float_kind            kind,
 			an_internal_float_value *float_value,

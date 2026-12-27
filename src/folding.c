@@ -627,6 +627,10 @@ conversion_done:;
 }  /* conv_integer_to_float */
 
 
+extern a_boolean fp_magnitude(a_float_kind, an_internal_float_value *,
+                                     a_host_large_unsigned *,
+                                     a_host_large_unsigned *);
+
 a_boolean conv_float_value_to_int_value(
                                   an_internal_float_value  *float_value,
                                   a_float_kind             float_kind,
@@ -669,6 +673,24 @@ on the floating-point mode.  Otherwise, return FALSE.
     set_unsigned_integer_value(result_value, unsigned_int_value);
   }  /* if */
 #if !INTEGER_VALUE_REPR_IS_A_HOST_INTEGER
+  a_host_large_unsigned high, low;
+  if (err && fp_magnitude(float_kind, float_value, &high, &low)) {
+    an_integer_value part, zero;
+    a_boolean        overflow;
+    set_unsigned_integer_value(result_value, high);
+    set_unsigned_integer_value(&part, (a_host_large_unsigned)1 << 32);
+    multiply_integer_values(result_value, &part, FALSE, &overflow);
+    multiply_integer_values(result_value, &part, FALSE, &overflow);
+    set_unsigned_integer_value(&part, low);
+    add_integer_values(result_value, &part, FALSE, &overflow);
+    if (is_negative) {
+      set_integer_value(&zero, (a_host_large_integer)0);
+      subtract_integer_values(&zero, result_value, FALSE, &overflow);
+      *result_value = zero;
+    }  /* if */
+    err = is_negative ? !is_signed || (high >> 63 != 0 && (high << 1 != 0 || low != 0))
+                      : is_signed && high >> 63 != 0;
+  } else
   if (err) {
     /* Try again with larger precision by converting the float to a
        character string then converting the string to an integer value. */
