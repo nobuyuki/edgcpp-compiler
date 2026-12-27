@@ -22505,6 +22505,44 @@ that of the initial qualifier (i.e., A in this case).  The value of
 }  /* is_class_template_member_def */
 
 
+static a_boolean alias_is_opaque(
+                                  a_type_ptr                        type,
+                                  a_template_symbol_supplement_ptr  tssp,
+                                  an_identifier_options_set         options)
+/*
+Type, an instance of the alias template tssp, is named in a template.
+Return TRUE if it is the qualifier of a name and its arguments may be invalid
+though the class it stands for is not: the alias has constraints, or parameters
+that the class does not depend on.  The class alone would not tell so when the
+arguments are known.
+*/
+{
+  a_boolean   result = FALSE;
+  a_type_ptr  class_type;
+
+  if (gpp_version_is(any_version) && type_is(type, tk_typeref) &&
+      type->variant.typeref.kind == trk_is_template_alias &&
+      type->variant.typeref.is_dependent &&
+      is_prototype_instantiation_context() &&
+      (options & GID_USE_PROTOTYPE_NOT_NONREAL) == 0 &&
+      (tssp->variant.class_template.has_alias_params_not_in_type ||
+       tssp->has_template_param_constraint ||
+       (tssp->il_template_entry->template_decl != NULL &&
+        tssp->il_template_entry->template_decl->constraint.requires_clause != NULL)) &&
+      next_token() == tok_colon_colon) {
+    class_type = skip_typerefs(type);
+    if (is_immediate_class_type(class_type)) {
+      a_class_symbol_supplement_ptr  cssp = symbol_supplement_for_class(class_type);
+      a_boolean                      is_outermost;
+      /* (Not where a member of the class is defined.) */
+      result = cssp->class_template == NULL ||
+               !is_class_template_member_def(cssp->class_template, &is_outermost);
+    }  /* if */
+  }  /* if */
+  return result;
+}  /* alias_is_opaque */
+
+
 a_symbol_ptr coalesce_template_class_reference(
 			a_symbol_ptr			template_sym,
 			an_identifier_options_set	options,
@@ -22944,13 +22982,14 @@ a routine to lookup the appropriate instance (or generate one if needed).
          prescan.  During the prescan, this code will be used because of the
          GID_USE_PROTOTYPE_NOT_NONREAL flag. */
       a_type_ptr  new_tp = type_symbol_type(new_sym);
-      if (gpp_version_is(any_version) && type_is(new_tp, tk_typeref) &&
-          is_nonspecialized_prototype_instantiation_context() &&
-          new_tp->variant.typeref.kind == trk_is_template_alias &&
-          new_tp->variant.typeref.is_dependent &&
-          !is_template_dependent_type(new_tp) &&
-          (scope_stack_top().in_template_arg_list ||
-           is_class_struct_union_type(new_tp))) {
+      if ((gpp_version_is(any_version) && type_is(new_tp, tk_typeref) &&
+           is_nonspecialized_prototype_instantiation_context() &&
+           new_tp->variant.typeref.kind == trk_is_template_alias &&
+           new_tp->variant.typeref.is_dependent &&
+           !is_template_dependent_type(new_tp) &&
+           (scope_stack_top().in_template_arg_list ||
+            is_class_struct_union_type(new_tp))) ||
+          alias_is_opaque(new_tp, tssp, options)) {
         /* GCC does not look through alias templates while parsing templates.
            We cannot easily emulate that in contexts that might be redeclared
            later on (most deduction contexts and class member declarations),

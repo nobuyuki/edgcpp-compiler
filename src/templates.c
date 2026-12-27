@@ -1414,6 +1414,36 @@ Otherwise, set *p_t_params and *p_t_args to NULL.
 }  /* get_substitution_pairs_for_template_class */
 
 
+/* The arguments of the templates around an alias template whose
+   constraints are being checked. */
+struct an_outer_pairs_entry {
+  a_type_ptr                 parent;  /* The class the alias is a member of. */
+  a_subst_pairs_array const  *pairs;
+  size_t                     count;   /* The first ones of *pairs. */
+  an_outer_pairs_entry         *previous;
+  static an_outer_pairs_entry  *top;
+};
+an_outer_pairs_entry *an_outer_pairs_entry::top;
+
+
+static void add_outer_pairs(a_type_ptr           parent,
+                                   a_subst_pairs_array  *p_array)
+/*
+Add to *p_array the arguments known for the prototype instantiation parent,
+for which get_all_class_subst_pairs has none.
+*/
+{
+  if (p_array->length() != 0) return;
+  for (an_outer_pairs_entry *op = an_outer_pairs_entry::top; op != NULL; op = op->previous) {
+    if (op->parent == parent) {
+      for (size_t i = 0; i < op->count; ++i) p_array->push_back((*op->pairs)[i]);
+      break;
+    }  /* if */
+  }  /* for */
+}  /* add_outer_pairs */
+
+
+
 void get_all_class_subst_pairs(a_type_ptr           class_type,
                                a_subst_pairs_array  *p_array)
 /*
@@ -11690,6 +11720,8 @@ is added to the substitution state.
     /* Add enclosing template arguments for requires clauses of member
        templates, except for generic lambdas. */
     get_all_class_subst_pairs(template_sym->parent.class_type, &subst_pairs);
+    add_outer_pairs(template_sym->parent.class_type,
+                           &subst_pairs);
   }  /* if */
   subst_pairs.push_back({ params, args, FALSE, FALSE, FALSE, FALSE });
   /* Bind template parameter symbols to args for the duration of this check.
@@ -11771,6 +11803,7 @@ type; otherwise, parent_type is NULL.
       /* Ensure that enclosing template parameters are also substituted if we
          are in the context of a templated class. */
       get_all_class_subst_pairs(parent_type, &subst_pairs);
+      add_outer_pairs(parent_type, &subst_pairs);
     }  /* if */
     subst_pairs.push_back(a_subst_pairs_descr{ param_list, arg_list,
                                                FALSE, FALSE, FALSE, FALSE });
@@ -16657,6 +16690,101 @@ done:
 }  /* copy_template_class_reference_with_substitution */
 
 
+static a_boolean alias_constraints_satisfied(
+                                    a_symbol_ptr          template_sym,
+                                    a_template_arg_ptr    args,
+                                    a_template_param_ptr  params,
+                                    a_template_arg_ptr    templ_arg_list,
+                                    a_template_param_ptr  templ_param_list,
+                                    a_source_position     *source_pos,
+                                    a_ctws_options_set    options,
+                                    a_ctws_state_ptr      ctws_state)
+/*
+Args are the arguments of an instance of the alias template
+template_sym after one level of a substitution that may have several
+(templ_arg_list for templ_param_list).  The instance is about to be replaced by
+the type it stands for, so if the arguments are still dependent the constraints
+of the alias would never be checked: do the other levels for them, and check
+them now.  The constraints may also use the parameters of a class template that
+the alias is a member of, and need the levels of those.  Return FALSE if they
+are not satisfied.  (std::span's constructor from an array has both.)
+*/
+{
+  a_boolean                  result = TRUE, err = FALSE;
+  a_subst_pairs_array const  *pairs = NULL;
+  size_t                     level = 0;
+  a_template_arg_ptr         list;
+  an_outer_pairs_entry         outer;
+
+  if (!template_has_constraints(template_sym->variant.template_info->il_template_entry) ||
+      (options & (CTWS_IS_PARTIAL_ORDER_CHECK |
+                  CTWS_IS_PARTIAL_SPECIALIZATION_CHECK)) != 0) {
+    return TRUE;
+  }  /* if */
+  /* (The frame of a level alone may be within that of all of them.) */
+  for (a_subst_frame *f = a_subst_frame::top; f != NULL; f = f->previous) {
+    if (pairs != NULL && f->pairs.length() <= pairs->length()) continue;
+    for (size_t i = 0; i < f->pairs.length(); ++i) {
+      if (f->pairs[i].params == templ_param_list && f->pairs[i].args == templ_arg_list) {
+        pairs = &f->pairs;
+        level = i;
+        break;
+      }  /* if */
+    }  /* for */
+  }  /* for */
+  if (pairs == NULL) {
+    if (template_arg_list_is_dependent(args) ||
+        (template_sym->is_class_member &&
+         is_template_dependent_type(template_sym->parent.class_type))) {
+      return TRUE;
+    }  /* if */
+    return check_template_constraints(template_sym, args, /*diagnose=*/FALSE);
+  }  /* if */
+  outer.parent = NULL;
+  outer.pairs = pairs;
+  outer.count = 0;
+  if (template_sym->is_class_member &&
+      is_template_dependent_type(template_sym->parent.class_type)) {
+    a_type_ptr    parent = template_sym->parent.class_type;
+    a_symbol_ptr  parent_sym = symbol_for(parent);
+    size_t        count = (size_t)nesting_depth_of_template_param(params) - 1;
+    a_template_symbol_supplement_ptr
+                  parent_info;
+    /* The class is to be one that the substitution has the arguments of. */
+    if (!parent->variant.class_struct_union.is_prototype_instantiation ||
+        parent_sym == NULL || count == 0 || count > pairs->length()) {
+      return TRUE;
+    }  /* if */
+    parent_info = class_symbol_supp(parent_sym)->template_info;
+    if (parent_info == NULL || parent_info->cache->decl_info == NULL ||
+        parent_info->cache->decl_info->parameters != (*pairs)[count-1].params) {
+      return TRUE;
+    }  /* if */
+    outer.parent = parent;
+    outer.count = count;
+  }  /* if */
+  list = copy_template_arg_list(args);
+  for (size_t i = level + 1; !err && i < pairs->length(); ++i) {
+    a_template_arg_ptr  next = copy_template_arg_list_with_substitution(
+                                   template_sym, list, params,
+                                   (a_template_param_ptr)NULL,
+                                   (*pairs)[i].args, (*pairs)[i].params,
+                                   source_pos, options, &err, ctws_state);
+    free_template_arg_list(list);
+    list = next;
+  }  /* for */
+  if (!err && list != NULL && !template_arg_list_is_dependent(list)) {
+    outer.previous = an_outer_pairs_entry::top;
+    an_outer_pairs_entry::top = &outer;
+    result = check_template_constraints(template_sym, list, /*diagnose=*/FALSE);
+    an_outer_pairs_entry::top = outer.previous;
+  }  /* if */
+  /* (An error is found again when the next level is done.) */
+  if (list != NULL) free_template_arg_list(list);
+  return result;
+}  /* alias_constraints_satisfied */
+
+
 static a_type_ptr copy_template_alias_reference_with_substitution(
 			a_symbol_ptr			template_sym,
 			a_type_ptr			orig_type,
@@ -16717,10 +16845,18 @@ template are satisfied (if not, *copy_error is set to TRUE).
          the template. */
       result_type = instantiate_builtin_common_type(new_list);
       new_list = NULL;
-    } else if (!check_template_constraints(template_sym, new_list,
-                                           /*diagnose=*/FALSE)) {
+    } else if (!alias_constraints_satisfied(
+                       template_sym, new_list, tpp, templ_arg_list,
+                       templ_param_list, source_pos, options,
+                       ctws_state)) {
       *copy_error = TRUE;
     }  /* if */
+  } else if (!*copy_error &&
+             !alias_constraints_satisfied(
+                        template_sym, new_list, tpp, templ_arg_list,
+                        templ_param_list, source_pos, options,
+                        ctws_state)) {
+    *copy_error = TRUE;
   }  /* if */
   if (new_list != NULL) free_template_arg_list(new_list);
   return result_type;
@@ -46714,6 +46850,7 @@ Initializations for template.
   defer_instantiations = 0;
   deferred_instantiations = NULL;
   deferred_instantiations_tail = NULL;
+  an_outer_pairs_entry::top = NULL;
   avail_partial_order_candidates = NULL;
   avail_variadic_param_infos = NULL;
 #if MICROSOFT_EXTENSIONS_ALLOWED
