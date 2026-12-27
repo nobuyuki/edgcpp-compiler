@@ -5129,6 +5129,27 @@ skip:;
 }  /* function_template_call_argument_deduction */
 
 
+static a_source_position  position_of_resolved_call;
+
+/* The position of the call resolved, for its duration. */
+struct a_call_position_saver {
+  a_source_position  saved;
+  a_call_position_saver(a_source_position *position)
+    : saved(position_of_resolved_call)
+  {
+    if (position != NULL) position_of_resolved_call = *position;
+  }
+  ~a_call_position_saver() { position_of_resolved_call = saved; }
+};
+
+static a_boolean declared_before_call(a_symbol_ptr sym)
+{
+  return sym->decl_position.seq != 0 && position_of_resolved_call.seq != 0 &&
+         (sym->decl_position.seq < position_of_resolved_call.seq ||
+          (sym->decl_position.seq == position_of_resolved_call.seq &&
+           sym->decl_position.column < position_of_resolved_call.column));
+}
+
 static a_boolean candidate_function_is_visible(
                             a_symbol_ptr         function_symbol,
                             a_boolean            is_template_id,
@@ -5215,6 +5236,7 @@ point of call, FALSE otherwise.
       !is_local_symbol(function_symbol) &&
       !is_deduction_guide_symbol(function_symbol) &&
       !in_code_from_module() &&
+      !declared_before_call(function_symbol) &&
       (function_symbol->decl_seq >
                              (effective_decl_seq = get_effective_decl_seq()) &&
        effective_decl_seq != NO_DECL_SEQUENCE_NUMBER)) {
@@ -11336,6 +11358,8 @@ This routine is called only in C++ mode.
      initial values after the label "reprocess_with_notes" below to ensure
      that the initializations are also performed when performing a second pass
      to add diagnostic notes. */
+
+  a_call_position_saver  call_position_saver(call_position);
 
   db_enter(4, "select_overloaded_function");
   ovl_res_stack()->push();
@@ -31364,6 +31388,7 @@ These are initializations that must be redone for each compilation.
   num_candidate_functions_allocated = 0;
 #endif /* DEBUG */
   substitution_stack = NULL;
+  position_of_resolved_call.seq = 0;
   avail_substitution_stack_entries = NULL;
   ovl_res_stack_stack = new_fe<a_small_ovl_res_stack_stack>();
   push_new_ovl_res_stack();
