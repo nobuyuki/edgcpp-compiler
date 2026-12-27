@@ -16629,6 +16629,13 @@ implicitly declared member functions.
 #endif /* MICROSOFT_EXTENSIONS_ALLOWED */
   }  /* if */
 #if GNU_EXTENSIONS_ALLOWED
+  a_boolean is_versioned =
+      requires_gnu_target_attr ||
+      (decl_state->prefix_attributes != NULL &&
+       find_last_target_attribute(decl_state->prefix_attributes) != NULL &&
+       (decl_state->dso_flags & DSO_VIRTUAL) == 0 &&
+       !class_type->variant.class_struct_union.
+                       any_virtual_functions_including_in_base_classes);
   if (gcc_pragma_options_stack != NULL && !compiler_generated) {
     /* Attach a synthesized "target" attribute from a "#pragma GCC target"
        if applicable. */
@@ -16642,7 +16649,8 @@ implicitly declared member functions.
        would be too late. */
     an_attribute_ptr  target_ap = NULL;
     if (decl_state->prefix_attributes != NULL) {
-      target_ap = find_last_target_attribute(decl_state->prefix_attributes);
+      target_ap = !is_versioned ? NULL :
+          find_last_target_attribute(decl_state->prefix_attributes);
     }  /* if */
     if (target_ap != NULL) {
       /* There are "target" attributes. */
@@ -17115,7 +17123,8 @@ implicitly declared member functions.
         /* Also ensure that the representative routine is marked if
            necessary. */
         mark_special_parameters(repr_sym->variant.routine.ptr);
-        if (!special_kind_is(rtn, sfk_constructor) &&
+        if (FALSE &&
+            !special_kind_is(rtn, sfk_constructor) &&
             !special_kind_is(rtn, sfk_destructor) &&
             !compiler_generated) {
           /* The semantics of this aren't clear at this point, so give a
