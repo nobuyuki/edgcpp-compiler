@@ -8228,7 +8228,8 @@ otherwise, this routine will look up that storage in ips->map.
       set_active_address(ips, &dst_addr, storage, storage);
       dst_addr.alloc_seq_number = postfix->alloc_seq_number;
       if (vp->init_kind == (an_init_kind)initk_static ||
-          (type_is(tp, tk_integer) && is_const_qualified_type(vp->type))) {
+          (vp->constant_valued &&
+           type_is(tp, tk_integer) && is_const_qualified_type(vp->type))) {
         ips->is_constant_evaluated = TRUE;
       }  /* if */
       if (do_constexpr_dynamic_init(ips, dip, pos, dst_addr)) {
