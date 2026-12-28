@@ -11186,8 +11186,23 @@ entry.  pos is used to establish the type entry's position information.
   a_template_param_coordinate_ptr
 		tpcp = &tptsp->coordinates;
   a_template_symbol_supplement_ptr
-                tssp = template_supplement_for_symbol(class_template);
+                tssp;
 
+  while (is_template_template_param_symbol(class_template)) {
+    /* The parameter of an alias template that is being instantiated is bound
+       to its argument for that time only.  Use the argument if the deduction
+       may be left for later. */
+    a_symbol_ptr  bound = class_template->variant.template_info
+                                     ->variant.class_template.argument_template;
+    if (bound == NULL || bound == class_template || bound->is_error ||
+        !(is_template_template_param_symbol(bound) ||
+          is_template_dependent_context() ||
+          is_alias_in_template_decl_context())) {
+      break;
+    }  /* if */
+    class_template = bound;
+  }  /* while */
+  tssp = template_supplement_for_symbol(class_template);
   if (!alias_ctad_enabled && alias_ctad_allowed &&
       is_alias_template_symbol(class_template)) {
     if (clang_mode ||

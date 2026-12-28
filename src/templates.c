@@ -17841,9 +17841,13 @@ copy_type_with_substitution for the meaning of the parameters.
     a_symbol_ptr  new_ct_sym = symbol_for(templ);
 
     if (is_template_template_param_symbol(ct_sym) &&
-        !is_template_template_param_symbol(new_ct_sym)) {
+        !is_template_template_param_symbol(new_ct_sym) &&
+        ct_sym->variant.template_info->variant.class_template
+                                      .argument_template == new_ct_sym) {
       /* Keep the type template template parameter as the placeholder target;
-         CTAD still needs its parameter list and default arguments. */
+         CTAD still needs its parameter list and default arguments.  (Not if
+         it is not bound to the argument: it can be the parameter of another
+         template, with the same coordinates.) */
       new_ct_sym = ct_sym;
     }  /* if */
     result = make_class_template_placeholder(new_ct_sym, source_pos);
