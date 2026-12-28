@@ -4114,7 +4114,21 @@ error is detected (and is set to FALSE otherwise).
     a_boolean               unordered;
     fp_to_host_large_integer(kind, value, &int_value, err,
                              &depends_on_fp_mode);
-    if (depends_on_fp_mode) *err = TRUE;
+    if (depends_on_fp_mode) {
+      *err = TRUE;
+      return;
+    }  /* if */
+    if (*err) {
+      /* The value is beyond the range of the integer type.  With no more than
+         64 bits in the mantissa it has no fraction.  (Otherwise leave *err
+         set.) */
+      if (kind != fk_float128 && kind != fk_std_float128 &&
+          !(repr_is_long_double(kind) && targ_ldbl_mant_dig > 64)) {
+        *result = *value;
+        *err = FALSE;
+      }  /* if */
+      return;
+    }  /* if */
     /* Convert back to a floating-point value. */
     fp_host_large_integer_to_float(kind, int_value, &truncated_value, err);
     if (fp_compare(kind, value, &truncated_value, &unordered) == 0) {
@@ -4128,9 +4142,9 @@ error is detected (and is set to FALSE otherwise).
         /* Add one to the integer value (if it won't overflow). */
         if (int_value == MAX_HOST_LARGE_INTEGER) {
           *err = TRUE;
-        } else {
-          int_value++;
+          return;
         }  /* if */
+        int_value++;
       }  /* if */
       /* Convert the integer value back to a float. */
       fp_host_large_integer_to_float(kind, int_value, result, err);
