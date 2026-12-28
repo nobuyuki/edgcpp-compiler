@@ -21373,11 +21373,14 @@ error.  conv_context describes the context of the conversion.
         src_cssp = class_symbol_supp(symbol_for(source_type));
         if (cssp->target_of_conversion_function ||
             src_cssp->has_auto_conversion_function ||
+            src_cssp->conversion_list != NULL ||
             src_cssp->conversion_template_list != NULL) {
           /* There is at least one conversion function that converts some other
-             class into the destination class, or the source class has template
-             conversion functions.  See if there is a conversion function that
-             does the job. */
+             class into the destination class, or the source class has
+             conversion functions.  (target_of_conversion_function is not
+             enough: it is not set yet if a conversion function converts to a
+             derived class that is an uninstantiated template class.)  See if
+             there is a conversion function that does the job. */
           a_type_ptr eff_dest_type = dest_type;
           a_boolean  eff_is_copy_initialization =
                                                adjusted_is_copy_initialization;

@@ -17970,6 +17970,15 @@ TRUE.  If the member is a bit field, issue an error.
     goto done;
   }  /* if */
 #endif /* MICROSOFT_EXTENSIONS_ALLOWED */
+  if (expr_stack->suppress_diagnostics &&
+      is_simple_function_symbol(base_member_sym) &&
+      base_member_sym->variant.routine.ptr->is_deleted) {
+    /* The error is issued when the reference is recorded, which is not done
+       here. */
+    record_suppressed_error();
+    make_error_operand(result);
+    goto done;
+  }  /* if */
   /* The standard only allows this when a qualified name is preceded
      by a "&".  In some modes we allow other forms as an extension. */
   if (!has_required_ampersand || !is_qualified_name) {
@@ -18160,7 +18169,7 @@ reference entry, or is NULL if none is needed.
   if (expr_stack->suppress_diagnostics) {
     /* Catch some invalid situations that would otherwise result in actual
        errors later on. */
-    if (is_ineligible(routine_sym)) {
+    if (is_ineligible(routine_sym) || routine->is_deleted) {
       record_suppressed_error();
       make_error_operand(result);
       goto done;

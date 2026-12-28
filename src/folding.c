@@ -1421,11 +1421,11 @@ is (successfully) folded to another error constant.
 }  /* fold_base_class_cast */
 
 
-static void fold_derived_class_cast(a_constant        *constant_1,
-                                    a_base_class      *bcp,
-                                    a_constant        *result,
-                                    a_source_position *err_pos,
-                                    an_error_code     *error_detected)
+void fold_derived_class_cast(a_constant        *constant_1,
+                             a_base_class      *bcp,
+                             a_constant        *result,
+                             a_source_position *err_pos,
+                             an_error_code     *error_detected)
 /*
 Fold a C++ cast of a class pointer to a derived class pointer.  constant_1 is
 an address of a class object.  It is converted to point to the pointer type
@@ -1504,11 +1504,19 @@ ec_no_error if there was no error.
           dsp = bcdp->path;
           tail = bcdp->path_tail;
           for (; dsp != tail->next; dsp = dsp->next) {
-            if (same_entities(dsp->base_class->type, new_type)) {
-              new_base_class = dsp->base_class;
+            /* Keep the base class entry relative to the most derived class. */
+            new_base_class = new_base_class == NULL ?
+                                 dsp->base_class :
+                                 corresponding_base_class(
+                                                 dsp->base_class,
+                                                 new_base_class->derived_class,
+                                                 new_base_class);
+            if (same_entities(skip_typerefs(new_base_class->type),
+                              derived_class_type)) {
               break;
             }  /* if */
           }  /* for */
+          if (dsp == tail->next) new_base_class = NULL;
         }  /* if */
         if (new_base_class != NULL) {
           spp->variant.base_class = new_base_class;

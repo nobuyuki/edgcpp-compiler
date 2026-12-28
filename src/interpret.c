@@ -28163,9 +28163,46 @@ the value representation of the integer value.
           case eok_derived_class_cast:
             { a_constexpr_address  *src = (a_constexpr_address*)opnd1_value;
               if (is_runtime_data_address(src)) {
-                do_constexpr_fail(result);
-                info_with_pos(unknown_object_access_error(src),
-                              expr_pos(expr, ips), ips);
+                /* Attempt a "symbolic" base-to-derived cast using the
+                   constant folding routines. */
+                a_type_ptr        dtp = tp, btp = opnd1_type;
+                a_base_class_ptr  bcp;
+                a_boolean         folded = FALSE;
+                if (type_is(tp, tk_pointer)) {
+                  dtp = type_pointed_to(tp);
+                  btp = type_pointed_to(opnd1_type);
+                }  /* if */
+                bcp = find_direct_base_class_of(skip_typerefs(dtp),
+                                                skip_typerefs(btp));
+                if (bcp != NULL &&
+                    /* A reference cannot be bound to "*null". */
+                    (type_is(tp, tk_pointer) ||
+                     !is_null_pointer_value(src->variant.addr_con))) {
+                  a_constant_ptr  new_con = local_constant(), addr_con;
+                  an_error_code   err_code;
+                  addr_con = make_interpreter_copy_of_constant(
+                                                   ips, src->variant.addr_con);
+                  addr_con->expr = NULL;
+                  new_con->type = type_is(tp, tk_pointer) ?
+                                      tp : make_pointer_type(tp);
+                  fold_derived_class_cast(addr_con, bcp, new_con,
+                                          &expr->position, &err_code);
+                  if (err_code == ec_no_error && !is_error_constant(new_con)) {
+                    folded = TRUE;
+                    src->variant.addr_con =
+                              make_interpreter_copy_of_constant(ips, new_con);
+                  }  /* if */
+                  release_local_constant(&new_con);
+                }  /* if */
+                if (!folded) {
+                  do_constexpr_fail(result);
+                  info_with_pos(unknown_object_access_error(src),
+                                expr_pos(expr, ips), ips);
+                } else if (opnd1->is_lvalue || opnd1->is_xvalue) {
+                  SET_result_val_from_operand_address(src);
+                } else {
+                  *(a_constexpr_address*)result_storage = *src;
+                }  /* if */
               } else if (src->address == NULL) {
                 *(a_constexpr_address*)result_storage = *src;
               } else if (!subobject_is_initialized(src->address,
@@ -29662,7 +29699,8 @@ the value representation of the integer value.
               addr1 = (a_constexpr_address*)opnd1_value;
               addr2 = (a_constexpr_address*)opnd2_value;
               if (is_runtime_data_address(addr1) !=
-                                             is_runtime_data_address(addr2)) {
+                                             is_runtime_data_address(addr2) &&
+                  !normalize_runtime_address_if_possible(addr1, addr2)) {
                 info_with_pos(ec_constexpr_invalid_pdiff, 
                               &expr->position, ips);
                 do_constexpr_fail(result);

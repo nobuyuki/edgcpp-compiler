@@ -13231,6 +13231,52 @@ typedef a_member_access_from_class_scope_test_function
                            *a_member_access_from_class_scope_test_function_ptr;
 
 
+static a_boolean friend_defined_in_class_has_access(
+                a_routine_ptr                        rout,
+                a_type_ptr                           class_type,
+                a_befriending_list_test_function_ptr befriending_list_test)
+/*
+rout is a nonmember function.  Return TRUE if it (or the template it is an
+instance of) is defined in a friend declaration in a class that has access to
+class_type according to befriending_list_test, or that is nested in such a
+class or in class_type.  The friend definition is a member declaration of the
+class, and the friends of class_type include the member declarations of a
+befriended class ([class.friend]/2).
+*/
+{
+  a_boolean               result = FALSE;
+  a_class_list_entry_ptr  clep = NULL;
+
+  if (rout->defined_in_friend_decl) {
+    /* The defining class is at the head of the list. */
+    clep = rout_befriending_classes(rout);
+  } else if (rout->is_template_function) {
+    a_symbol_ptr  sym = symbol_for(rout);
+    if (sym != NULL && symbol_is(sym, sk_routine) &&
+        sym->variant.routine.instance_ptr != NULL &&
+        sym->variant.routine.instance_ptr->template_sym != NULL) {
+      a_template_symbol_supplement_ptr  tssp =
+                  template_supplement_for_symbol(
+                             sym->variant.routine.instance_ptr->template_sym);
+      if (tssp->variant.function.routine != NULL &&
+          tssp->variant.function.routine->defined_in_friend_decl) {
+        clep = tssp->befriending_classes;
+      }  /* if */
+    }  /* if */
+  }  /* if */
+  if (clep != NULL) {
+    a_type_ptr  tp = clep->class_type;
+    while (tp != NULL && !result) {
+      result = same_entities(tp, class_type) ||
+               befriending_list_test(class_type_supp(tp)->befriending_classes,
+                                     class_type);
+      tp = tp->source_corresp.is_class_member ? parent_class_of(tp) : NULL;
+    }  /* while */
+  }  /* if */
+  return result;
+}  /* friend_defined_in_class_has_access */
+
+
 static a_boolean have_particular_member_access_privilege(
       a_type_ptr                                         class_type,
       a_befriending_list_test_function_ptr               befriending_list_test,
@@ -13326,7 +13372,11 @@ functions befriending_list_test and class_scope_test.
         if (!scope_routine->source_corresp.is_class_member) {
           /* For a non-member function, in particular a friend function
              defined inside a class, we're done.  Being a friend of a class
-             doesn't make one a friend of any enclosing classes. */
+             doesn't make one a friend of any enclosing classes.  However, a
+             definition in a class can access what the class can access by
+             being nested or a friend. */
+          have_member_privilege = friend_defined_in_class_has_access(
+                             scope_routine, class_type, befriending_list_test);
           break;
          }  /* if */
         /* Ignore class scopes until we get to the class of which this

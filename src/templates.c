@@ -8472,6 +8472,33 @@ Return TRUE if the constants should be considered to match.
 }  /* equiv_nontype_template_param_names */
 
 
+static a_boolean same_packs_expanded(a_template_arg_ptr	arg1,
+				     a_template_arg_ptr	arg2)
+/*
+Return FALSE if arg1 and arg2 are both pack expansions, but expand template
+parameter packs of different templates.  The patterns can be identical types
+even so: with "template <int I> using A = int;", "A<I>..." is an expansion of
+"int".
+*/
+{
+  a_pack_reference_ptr	prp1, prp2;
+
+  if (arg1->pack_expansion_descr == NULL ||
+      arg2->pack_expansion_descr == NULL) {
+    return TRUE;
+  }  /* if */
+  prp1 = arg1->pack_expansion_descr->packs_referenced;
+  prp2 = arg2->pack_expansion_descr->packs_referenced;
+  for (; prp1 != NULL && prp2 != NULL; prp1 = prp1->next, prp2 = prp2->next) {
+    if (prp1->kind != prp2->kind ||
+        (prp1->kind == prk_template_param && prp1->symbol != prp2->symbol)) {
+      return FALSE;
+    }  /* if */
+  }  /* for */
+  return prp1 == NULL && prp2 == NULL;
+}  /* same_packs_expanded */
+
+
 a_boolean equiv_template_arg_lists(
 				a_template_arg_ptr list1,
 				a_template_arg_ptr list2,
@@ -8570,6 +8597,10 @@ the same constant.
          check because we're not actually doing any sharing of the argument
          lists. */
       equiv = FALSE;
+    } else if (exact_match_required && !same_packs_expanded(arg1, arg2)) {
+      /* Don't share the types: the expansion refers to the packs. */
+      equiv = FALSE;
+      break;
     } else if (is_nontype_templ_arg(arg1)) {
       /* Both are constant arguments.  If they are not identical, this is a
          mismatch. */
@@ -8861,6 +8892,12 @@ argument, when tap->variant.type is NULL).
 {
   a_boolean  template_param_found = FALSE;
 
+  if (tap->pack_expansion_descr != NULL) {
+    /* A pack expansion that is still to be expanded, even if its pattern does
+       not depend on the pack, as with "A<I>..." and
+         template <int I> using A = int; */
+    return TRUE;
+  }  /* if */
   switch (tap->kind) {
     case tak_type:
       template_param_found =
@@ -17325,14 +17362,15 @@ being looked up is known to be a type.
                                             templ_param_list,
                                             source_pos, options, copy_error,
                                             ctws_state);
-    if (!is_immediate_class_type(parent_type)) {
+    if (!is_class_struct_union_type(parent_type)) {
       /* If the parent is not a class type (e.g., an enum qualified name),
          this is an error. */
       subst_fail(*copy_error);
     } else {
-      /* Look for a conversion function that converts to the new type. */
-      new_sym = look_up_conversion_function(parent_type, conv_type,
-                                            source_pos);
+      /* Look for a conversion function that converts to the new type.  (The
+         class may be cv-qualified.) */
+      new_sym = look_up_conversion_function(skip_typerefs(parent_type),
+                                            conv_type, source_pos);
     }  /* if */
   } else {
     a_symbol_locator		locator;
@@ -17804,9 +17842,13 @@ copy_type_with_substitution for the meaning of the parameters.
     a_symbol_ptr  new_ct_sym = symbol_for(templ);
 
     if (is_template_template_param_symbol(ct_sym) &&
-        !is_template_template_param_symbol(new_ct_sym)) {
+        !is_template_template_param_symbol(new_ct_sym) &&
+        ct_sym->variant.template_info->variant.class_template
+                                      .argument_template == new_ct_sym) {
       /* Keep the type template template parameter as the placeholder target;
-         CTAD still needs its parameter list and default arguments. */
+         CTAD still needs its parameter list and default arguments.  (Not if
+         it is not bound to the argument: it can be the parameter of another
+         template, with the same coordinates.) */
       new_ct_sym = ct_sym;
     }  /* if */
     result = make_class_template_placeholder(new_ct_sym, source_pos);
