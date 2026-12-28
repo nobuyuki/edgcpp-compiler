@@ -26651,8 +26651,10 @@ in *rcblock).
           set_class_assoc_operator_delete_routine(unqual_base_delete_type);
           /* If the delete routine we are using is the default for the class,
              and the class has a destructor, we can fold the delete into the
-             destructor call. */
-          if (unqual_base_delete_type->variant.class_struct_union.extra_info->
+             destructor call.  Not for "::delete": the dynamic type may be a
+             derived class with a deallocation function of its own. */
+          if (!use_global_delete &&
+              unqual_base_delete_type->variant.class_struct_union.extra_info->
                              assoc_operator_delete_routine == delete_routine) {
             delete_routine = NULL;
           }  /* if */
