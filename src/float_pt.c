@@ -915,8 +915,8 @@ underflow.  If the conversion can be done, return the result in "result".
        errors when -ffast-math is used.  The use of -ffast-math is not
        recommended. */
     if (float_temp == 0.0 && temp != 0.0 && float_temp != temp) {
-      /* Underflow. */
-      *err = TRUE;
+      /* Underflow.  GNU C and C++ silently use zero. */
+      if (!gnu_mode) *err = TRUE;
 #if !CAN_DO_FLT_MAX_TEST
     } else {
       /* FLT_MAX is not available.  Check for overflow.  This is crude,
@@ -1015,7 +1015,7 @@ underflow.  If the conversion can be done, return the result in "result".
 #define MAX_FLOAT16_VAL 65504
     float abs_value = (float)fabs(float_temp);
     if ((abs_value >= 65520 && !gnu_mode && is_finite(temp)) ||
-        ((EDG_float16_t)abs_value == 0.0 && abs_value != 0.0)) {
+        ((EDG_float16_t)abs_value == 0.0 && abs_value != 0.0 && !gnu_mode)) {
       /* The value would overflow or underflow. */
       *err = TRUE;
     } else {
@@ -1204,8 +1204,8 @@ underflow.  If the conversion can be done, return the result in "result".
        errors when -ffast-math is used.  The use of -ffast-math is not
        recommended. */
     if (double_temp == 0.0 && temp != 0.0 && double_temp != temp) {
-      /* Underflow. */
-      *err = TRUE;
+      /* Underflow.  GNU C and C++ silently use zero. */
+      if (!gnu_mode) *err = TRUE;
 #if !CAN_DO_DBL_MAX_TEST
     } else {
       /* DBL_MAX is not available.  Check for overflow.  This is crude,
