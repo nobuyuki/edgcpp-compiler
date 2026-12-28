@@ -2119,6 +2119,12 @@ to TRUE if needed.
           /* Examine the designated initializer. */
           cp = head->next;
         }  /* if */
+      } else if (C_mode() && head != NULL && head->next != NULL) {
+        /* An aggregate without braces and more than one value: the
+           repetition is of the first one only, too. */
+        repeat_con->variant.init_repeat
+                           .multidimensional_aggr_tail_not_repeated = TRUE;
+        break;
       } else {
         cp = head;
       }  /* if */
