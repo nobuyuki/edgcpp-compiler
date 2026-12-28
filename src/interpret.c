@@ -29527,7 +29527,8 @@ the value representation of the integer value.
               addr1 = (a_constexpr_address*)opnd1_value;
               addr2 = (a_constexpr_address*)opnd2_value;
               if (is_runtime_data_address(addr1) !=
-                                             is_runtime_data_address(addr2)) {
+                                             is_runtime_data_address(addr2) &&
+                  !normalize_runtime_address_if_possible(addr1, addr2)) {
                 info_with_pos(ec_constexpr_invalid_pdiff, 
                               &expr->position, ips);
                 do_constexpr_fail(result);
