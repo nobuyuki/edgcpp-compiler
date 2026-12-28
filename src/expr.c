@@ -19391,6 +19391,16 @@ the expression-processing routines.
     restore_expr_stack(saved_expr_stack);
     switch_back_region_and_lifetime(region_to_switch_back_to,
                                     saved_object_lifetime);
+    if (vla_enabled && rcblock == NULL && !is_error_type(result) &&
+        innermost_function_scope != NULL && depth_stmt_stack >= 0 &&
+        !in_expression_context() &&
+        scope_stack[decl_scope_level].kind !=
+                                       (a_scope_kind)sck_func_prototype &&
+        is_variably_modified_type(result->variant.typeref.type)) {
+      /* The type is that of a declaration. */
+      generate_vla_size_statements_for_type(result->variant.typeref.type,
+                                            &pos_curr_token);
+    }  /* if */
     if (rcblock != NULL) {
       decltype_rescan_operand = saved_decltype_rescan_operand;
     }  /* if */
@@ -26684,8 +26694,10 @@ in *rcblock).
           set_class_assoc_operator_delete_routine(unqual_base_delete_type);
           /* If the delete routine we are using is the default for the class,
              and the class has a destructor, we can fold the delete into the
-             destructor call. */
-          if (unqual_base_delete_type->variant.class_struct_union.extra_info->
+             destructor call.  Not for "::delete": the dynamic type may be a
+             derived class with a deallocation function of its own. */
+          if (!use_global_delete &&
+              unqual_base_delete_type->variant.class_struct_union.extra_info->
                              assoc_operator_delete_routine == delete_routine) {
             delete_routine = NULL;
           }  /* if */

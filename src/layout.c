@@ -1065,6 +1065,9 @@ the alignment of the class being laid out (as recorded in lob) as needed.
        always affect the alignment of the enclosing type in GNU compilers
        (even if the bit field is unnamed). */
 #endif /* GNU_EXTENSIONS_ALLOWED */
+  } else if (field->declared_bit_size > field->bit_size) {
+    /* Bit fields too long for their types affect the alignment too, even if
+       they are unnamed. */
   } else
 #endif /* IA64_ABI */
   /* Do not insert code here. */
@@ -1203,6 +1206,10 @@ container when that size is smaller than the alignment.
       a_type_ptr  int_type = longest_integer_type_fitting_in_bit_field(field);
       container_size = int_type->size;
       container_alignment = field_alignment_for(int_type);
+      if (gnu_mode) {
+        /* "#pragma pack" applies to the alignment of this type. */
+        adjust_alignment_for_packing(&container_alignment, lob->class_type);
+      }  /* if */
 #if BACK_END_IS_C_GEN_BE
       field->bit_field_alignment_type = int_type;
 #endif /* BACK_END_IS_C_GEN_BE */
