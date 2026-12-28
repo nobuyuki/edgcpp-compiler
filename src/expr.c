@@ -10226,6 +10226,15 @@ be called from outside of the expression processing routines.
     tap->arg_operand = alloc_arg_operand();
     operand = &tap->arg_operand->operand;
     make_constant_operand(tap->variant.constant, operand);
+    if (tap->variant.constant->kind == ck_address &&
+        operand->state == os_prvalue &&
+        is_any_reference_type(operand->type)) {
+      /* make_constant_operand turns reference ck_address entries (e.g., for
+         the name of a function or of a class object) into prvalue operands.
+         Restore glvalueness, for the conversion to the type of the template
+         parameter. */
+      add_reference_indirection(operand);
+    }  /* if */
     if (cpp11_sfinae_enabled) {
       an_expr_rescan_info_entry_ptr eriep =
                                        orig_tap->variant.constant->rescan_info;
