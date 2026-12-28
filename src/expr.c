@@ -8641,6 +8641,12 @@ and bound_function_selector are expected to be NULL in that case.
     }  /* if */
     if (C_mode() || routine == NULL) {
       /* Nothing to do. */
+    } else if (rcblock != NULL && !operand->bound_function &&
+               routine_type != NULL &&
+               has_explicit_this_parameter(skip_typerefs(routine_type))) {
+      /* A rescan of a call that was resolved by an earlier substitution (of
+         the arguments of an inner template): the object is the first of the
+         arguments already. */
     } else if ((routine->trailing_requires_clause != NULL &&
                 !(rcblock != NULL &&
                   !routine->source_corresp.is_class_member &&
