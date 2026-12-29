@@ -2938,6 +2938,8 @@ Otherwise it is zero.
   a_template_param_ptr			tpp;
   a_template_arg_ptr			tap;
   a_template_symbol_supplement_ptr	tssp;
+  a_template_arg_ptr			without_value[8];
+  int					n_without_value = 0;
 
   /* g++, prior to version 4.1, does not allow parameters to have
      nondeduced values in partial ordering. */
@@ -2960,6 +2962,14 @@ Otherwise it is zero.
   if (templ_arg_list == NULL || templ_param_list == NULL) {
     match = FALSE;
   } else {
+    /* Remember the (first few) nontype arguments that were not deduced: They
+       get their values from default arguments. */
+    for (tap = templ_arg_list; tap != NULL && n_without_value < 8;
+         tap = tap->next) {
+      if (is_nontype_templ_arg(tap) && !template_arg_has_value(tap)) {
+        without_value[n_without_value++] = tap;
+      }  /* if */
+    }  /* for */
     match = all_templ_params_have_values(templ_arg_list, templ_param_list,
                                          ctws_options,
                                          /*is_templ_templ_param_check=*/FALSE,
@@ -2979,7 +2989,18 @@ Otherwise it is zero.
       if (is_nontype_templ_arg(tap)) {
         /* Check whether this nontype template parameter must be rescanned
            because of a dependence on another template argument. */
-        if (!tpp->uses_auto &&
+        a_boolean  checked = FALSE;
+        if (tpp->def_arg_involves_template_param) {
+          /* If the value is that of a default argument, it was converted to
+             the substituted type just now.  Substitute into the type only
+             once: Otherwise, the time grows by a larger factor with each level
+             if the type (e.g., a constraint) needs another such deduction. */
+          int  n;
+          for (n = 0; n < n_without_value; ++n) {
+            if (without_value[n] == tap) checked = TRUE;
+          }  /* for */
+        }  /* if */
+        if (!checked && !tpp->uses_auto &&
             tpp->variant.constant.type_involves_template_param) {
           /* Create a substituted version of the nontype value. */
           a_boolean	copy_error = FALSE;
@@ -3034,7 +3055,8 @@ Otherwise it is zero.
                                     (a_type_ptr*)NULL,
                                     (a_source_position_ptr)NULL,
                                     templ_arg_list, templ_param_list);
-          } else if (tpp->variant.constant.type_involves_template_param) {
+          } else if (!checked &&
+                     tpp->variant.constant.type_involves_template_param) {
             match = identical_types_ignoring_qualifiers(constant_type,
                                                         constant->type);
           }  /* if */
