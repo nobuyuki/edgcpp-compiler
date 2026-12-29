@@ -31818,8 +31818,20 @@ the value representation of the integer value.
                   }  /* if */
                 }  /* if */
               }  /* if */
-              *(a_constexpr_address *)result_storage =
+              if (!result) {
+                /* No value. */
+              } else if (expr->is_lvalue || expr->is_xvalue) {
+                *(a_constexpr_address *)result_storage =
                                            *(a_constexpr_address*)opnd1_value;
+              } else if (opnd1_type->kind == (a_type_kind)tk_integer) {
+                /* The assignment produces an rvalue.  Copy the value. */
+                *(an_integer_value*)result_storage =
+                                                   *int_value_at(opnd1_value);
+              } else {
+                *(a_constexpr_address *)result_storage =
+                     *(a_constexpr_address*)
+                                 ((a_constexpr_address*)opnd1_value)->address;
+              }  /* if */
             }
             break;
           case eok_psubtract_assign:
@@ -31896,8 +31908,17 @@ the value representation of the integer value.
                 }  /* if */
               }  /* if */
             }  /* if */
-            *(a_constexpr_address *)result_storage =
+            if (!result) {
+              /* No value. */
+            } else if (expr->is_lvalue || expr->is_xvalue) {
+              *(a_constexpr_address *)result_storage =
                                            *(a_constexpr_address*)opnd1_value;
+            } else {
+              /* The assignment produces an rvalue.  Copy the value. */
+              *(a_constexpr_address *)result_storage =
+                     *(a_constexpr_address*)
+                                 ((a_constexpr_address*)opnd1_value)->address;
+            }  /* if */
             break;
           case eok_land:
           case eok_lor:
