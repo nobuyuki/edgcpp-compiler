@@ -29008,6 +29008,7 @@ to be acceptable (as far as overload resolution checks that), and
         restore_operand_details(source_operand, &orig_operand);
       }  /* if */
     } else if (gpp_mode && gnu_version >= 40200 &&
+               gnu_version < 110000 &&
                is_volatile_qualified_type(source_operand->type) &&
                is_a_glvalue(source_operand) &&
                is_class_struct_union_type(param_type) &&
@@ -29017,7 +29018,8 @@ to be acceptable (as far as overload resolution checks that), and
                                                    source_operand->type)) {
       /* g++ allows a volatile glvalue of a bitwise-copyable class type to be
          passed as an argument even though the notional copy constructor
-         can't copy a volatile value. */
+         can't copy a volatile value.  Versions 11, 13 and 14 were seen to
+         reject it. */
       adjust_glvalue_type(source_operand, param_type);
     }  /* if */
     if (!adjusted_for_ref_to_non_const) {
