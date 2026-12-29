@@ -5669,8 +5669,12 @@ returned set to TRUE.
       class_reactivation_pushed = TRUE;
     }  /* if */
   } else {
+    /* The namespace of a template variable is already visible when it is
+       instantiated, but not in an explicit specialization outside of the
+       namespace: "template <> int N::v<int> = x;". */
     if (sym_is_namespace_member(symbol_ptr) &&
-        !is_template_variable_symbol(symbol_ptr)) {
+        (!is_template_variable_symbol(symbol_ptr) ||
+         (dps->is_explicit_specialization && !is_template_context()))) {
       push_namespace_reactivation_scope(sym_parent_namespace(symbol_ptr));
       namespace_reactivation_pushed = TRUE;
     }  /* if */
