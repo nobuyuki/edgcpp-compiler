@@ -21492,6 +21492,17 @@ by this routine.
   }  /* if */
   if (var->type == NULL) {
     var->type = dps->type;
+  } else if (symbol_is(sym, sk_variable) && dps->has_deduced_type &&
+             var->init_kind != (an_init_kind)initk_none) {
+    /* The declaration of this instance has been scanned before, and its type
+       deduced from the initializer.  That happens with a member such as
+         template <class T> struct A {
+           template <class U> static constexpr auto v = sizeof(U) == 4;
+         };
+       prior to C++17: it is not a definition, so each use of A<int>::v<int>
+       gets here. */
+    dps->type = var->type;
+    dps->has_deduced_type = FALSE;
   } else {
     (void)reconcile_static_data_member_types(sym, dps->type,
                                              &locator.source_position);
