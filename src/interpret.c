@@ -12473,6 +12473,66 @@ to FALSE and the reason for the failure is recorded in *ips.
 #endif /* TARG_HAS_IEEE_FLOATING_POINT */
       }
       break;
+    case bfk_fpclassify:
+      {
+#if TARG_HAS_IEEE_FLOATING_POINT
+        /* The arguments are the values for a NaN, an infinity, a normal and a
+           subnormal number, and a zero, and the number to classify. */
+        an_integer_value  values[5];
+        int               n;
+        interpreted = TRUE;
+        args2 = args;
+        for (n = 0; n < 5 && args2 != NULL; ++n, args2 = args2->next) {
+          a_type_ptr    int_tp = skip_typerefs(args2->type);
+          a_byte_count  int_bytes = value_bytes_for_type(ips, int_tp,
+                                                         p_result);
+          if (!*p_result) break;
+          if (!type_is(int_tp, tk_integer) ||
+              !alloc_complete_object(ips, int_bytes, int_tp, arg1_bytes) ||
+              !do_constexpr_expression(ips, args2, arg1_bytes, arg1_bytes)) {
+            do_constexpr_fail(*p_result);
+            break;
+          }  /* if */
+          values[n] = *(an_integer_value *)arg1_bytes;
+        }  /* for */
+        if (!*p_result) break;
+        if (args2 == NULL || args2->next != NULL) {
+          do_constexpr_fail(*p_result);
+        } else {
+          a_type_ptr    tp = skip_typerefs(args2->type);
+          a_byte_count  n_bytes = value_bytes_for_type(ips, tp, p_result);
+          if (!*p_result) break;
+          if (is_real_floating_type(tp) &&
+              alloc_complete_object(ips, n_bytes, tp, arg2_bytes) &&
+              do_constexpr_expression(ips, args2, arg2_bytes, arg2_bytes)) {
+            a_float_kind             fk = tp->variant.float_kind;
+            an_internal_float_value  *fpval = fp_value(arg2_bytes);
+            a_boolean                unknown_result = FALSE;
+            if (fp_is_nan(fpval, fk)) {
+              n = 0;
+            } else if (fp_is_infinity(fpval, fk)) {
+              n = 1;
+            } else if (fp_is_zero_constant(fk, fpval)) {
+              n = 4;
+            } else {
+              n = fp_is_normalized(fpval, fk, &unknown_result) ? 2 : 3;
+            }  /* if */
+            if (unknown_result) {
+              info_with_pos(ec_constexpr_fp_error, &call_node->position, ips);
+              do_constexpr_fail(*p_result);
+            } else {
+              *(an_integer_value *)result_storage = values[n];
+            }  /* if */
+          } else {
+            do_constexpr_fail(*p_result);
+          }  /* if */
+        }  /* if */
+#else /* !TARG_HAS_IEEE_FLOATING_POINT */
+        interpreted = FALSE;
+        do_constexpr_fail(*p_result);
+#endif /* TARG_HAS_IEEE_FLOATING_POINT */
+      }
+      break;
     case bfk_copysign:
     case bfk_copysignf:
     case bfk_copysignl:
