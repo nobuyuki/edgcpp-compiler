@@ -16896,6 +16896,9 @@ entries for the operands.
   /* If an operand is a comma operand, attempt to turn it into a temp-init. */
   temp_init_from_comma_operand(operand_2);
   temp_init_from_comma_operand(operand_3);
+  /* The same for one that has been folded. */
+  temp_init_from_class_prvalue_constant(operand_2);
+  temp_init_from_class_prvalue_constant(operand_3);
   op2_is_temp_init = operand_is_temp_init_full(operand_2, &op_2);
   op3_is_temp_init = operand_is_temp_init_full(operand_3, &op_3);
   /* If only one of the operands is a temp-init, make a copy of the

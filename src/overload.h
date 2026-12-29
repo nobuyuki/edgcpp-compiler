@@ -1321,6 +1321,8 @@ extern a_boolean operand_is_temp_init_full(an_operand       *operand,
   (operand_is_temp_init_full((operand), (an_expr_node **)NULL))
 
 
+extern void temp_init_from_class_prvalue_constant(an_operand *operand);
+
 extern a_boolean is_temp_init_usable_in_optimization(
                                    an_operand         *source_operand,
                                    a_boolean          suppress_dtor,

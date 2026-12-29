@@ -10925,6 +10925,7 @@ case).
                         operator_tok_seq_number;
   a_symbol_locator      locator;
   a_boolean             cppcli_overloaded_case = FALSE;
+  a_type_ptr            decayed_object_type = NULL;
 
   db_enter(4, "scan_field_selection_operator");
 
@@ -11040,6 +11041,11 @@ case).
         temporarily_set_non_constant_expression_kind(&saved_expr_kind,
                                                      &saved_traditional);
         need_restore = TRUE;
+      }  /* if */
+      if (rcblock != NULL && !is_arrow_operator &&
+          (is_array_type(operand_1->type) ||
+           is_function_type(operand_1->type))) {
+        decayed_object_type = operand_1->type;
       }  /* if */
       /* Do implicit operand transformations.  In the "." case, keep a glvalue
          if we have one. */
@@ -11311,7 +11317,12 @@ make_proxy_type_if_needed:
                                                 dtor_type;
       a_type_ptr object_type = operand_1->type;
       an_operand orig_operand;
-      if (is_arrow_operator && object_type->kind == (a_type_kind)tk_pointer) {
+      if (decayed_object_type != NULL) {
+        /* "x.~T()" after substitution, where x is an array or a function.
+           It has been converted to a pointer above, which is a scalar. */
+        object_type = decayed_object_type;
+      } else if (is_arrow_operator &&
+                 object_type->kind == (a_type_kind)tk_pointer) {
         object_type = type_pointed_to(object_type);
       }  /* if */
       /* The object expression of a vacuous destructor call must be a scalar

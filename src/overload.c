@@ -23935,6 +23935,43 @@ example, for a return, because the caller will do the destruction).
 }  /* is_temp_init_dip_usable_in_optimization */
 
 
+void temp_init_from_class_prvalue_constant(an_operand *operand)
+/*
+If operand is a class prvalue that has been folded to a constant ("T()", where
+T has a constexpr constructor), turn it back into a temporary, initialized by
+the constant, so that the copy of it can be elided like that of any other
+temporary.  That matters if the copy is not a bitwise one: the elision is
+required in C++17, and in constant expressions before that (core issue 2022).
+Otherwise, leave operand alone.
+*/
+{
+  if (is_constant_operand(operand) && is_a_prvalue(operand) &&
+      !constant_is(&operand->variant.constant, ck_template_param)) {
+    a_type_ptr class_type = skip_typerefs(operand->type);
+    if (is_immediate_class_type(class_type) &&
+        !symbol_supplement_for_class(class_type)->
+                                       construction_by_bitwise_copy_allowed) {
+      an_operand         orig_operand = *operand;
+      an_expr_node_ptr   temp_init_node;
+      a_dynamic_init_ptr dip;
+      temp_init_node =
+                   create_expr_temporary(operand->type,
+                                         /*is_lvalue=*/FALSE,
+                                         /*is_explicit_cast=*/FALSE,
+                                         /*suppress_abstract_test=*/TRUE,
+                                         (a_dynamic_init_kind)dik_constant,
+                                         &orig_operand.position,
+                                         &dip);
+      set_dynamic_init_constant(
+                       dip,
+                       alloc_unshared_constant(&operand->variant.constant));
+      make_expression_operand(temp_init_node, operand);
+      restore_operand_details(operand, &orig_operand);
+    }  /* if */
+  }  /* if */
+}  /* temp_init_from_class_prvalue_constant */
+
+
 a_boolean is_temp_init_usable_in_optimization(
                                           an_operand         *source_operand,
                                           a_boolean          suppress_dtor,
@@ -23955,6 +23992,7 @@ example, for a return, because the caller will do the destruction).
 
   *p_temp_init_node = NULL;
   *p_dip = NULL;
+  temp_init_from_class_prvalue_constant(source_operand);
   if (operand_is_temp_init_full(source_operand, &temp_init_node)) {
     /* The operand is an enk_temp_init/enk_lambda. */
     dip = temp_init_node->variant.init.dynamic_init;
@@ -24169,8 +24207,13 @@ happen only in C++ mode.
            If it is, the temporary and the copy constructor call can be
            optimized away.  Alternatively, if it's a constant, the constructor
            call can also be optimized away. */
-        class_bitwise_copy = conversion->should_elide_ctor &&
-                             is_constant_operand(source_operand);
+        /* A constant is what is left of a temporary whose constructor was
+           evaluated ("T()" with a constexpr constructor).  Leaving the copy
+           out is not a choice then: it is required in C++17, and before that
+           in constant expressions (core issue 2022). */
+        class_bitwise_copy = is_constant_operand(source_operand) &&
+                             (conversion->should_elide_ctor ||
+                              is_a_prvalue(source_operand));
         if (class_bitwise_copy ||
             is_temp_init_usable_in_optimization(source_operand,
                                                 !fill_in_dtor,
