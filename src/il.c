@@ -13850,24 +13850,26 @@ class_type.
 }  /* related_ptr_to_member_type */
 
 
-a_type_ptr function_type_without_noexcept_exception_spec(a_type_ptr type)
+static a_type_ptr f_function_type_without_exception_spec(
+                                                   a_type_ptr type,
+                                                   a_boolean  only_if_nothrow)
 /*
-Given a function or pointer-to-member-function type, if the associated
-exception specification is a noexcept type, return an equivalent type
-that has no exception specification, otherwise return the type itself.
-This is currently used only for typeinfo (where nothrow exception types are
-stripped and a typeinfo flag is added).
+Given a function or pointer-to-member-function type, return an equivalent type
+that has no exception specification, or the type itself if it has none.  If
+only_if_nothrow is TRUE, the type itself is also returned if the exception
+specification is not a noexcept one.
 */
 {
   a_type_ptr ptr = type;
 
-  if (!exc_spec_in_func_type || !exceptions_enabled) {
-    /* There are no exception specifications in function types or exceptions
-       are disabled; return the input. */
-  } else {
-    /* See if the type has a noexcept exception specification. */
+  {
     a_type_ptr base_type = skip_typerefs(type);
-    if (is_nothrow_type(base_type)) {
+    a_type_ptr func_type = is_ptr_to_member_type(base_type) ?
+                                        pm_member_type(base_type) : base_type;
+    func_type = skip_typerefs(func_type);
+    if (only_if_nothrow ? is_nothrow_type(base_type) :
+                          func_type->variant.routine.extra_info->
+                                            exception_specification != NULL) {
       /* See if we've already created the requested type; if so, return it. */
       ptr = get_based_type(base_type,
                            (a_based_type_kind)btk_no_noexcept_exception_spec,
@@ -13880,7 +13882,7 @@ stripped and a typeinfo flag is added).
         an_exception_specification_ptr  save_esp;
         if (is_ptr_to_member_type(base_type)) {
           orig_type = base_type;
-          base_type = pm_member_type(base_type);
+          base_type = func_type;
           is_ptr_to_member = TRUE;
         }  /* if */
         check_assertion(is_function_type(base_type));
@@ -13917,9 +13919,71 @@ stripped and a typeinfo flag is added).
                              ptr);
       }  /* if */
     }  /* if */
+  }
+  return ptr;
+}  /* f_function_type_without_exception_spec */
+
+
+a_type_ptr function_type_without_noexcept_exception_spec(a_type_ptr type)
+/*
+Given a function or pointer-to-member-function type, if the associated
+exception specification is a noexcept type, return an equivalent type
+that has no exception specification, otherwise return the type itself.
+This is currently used only for typeinfo (where nothrow exception types are
+stripped and a typeinfo flag is added).
+*/
+{
+  a_type_ptr ptr = type;
+
+  /* Otherwise, there are no exception specifications in function types or
+     exceptions are disabled; return the input. */
+  if (exc_spec_in_func_type && exceptions_enabled) {
+    ptr = f_function_type_without_exception_spec(type,
+                                                 /*only_if_nothrow=*/TRUE);
   }  /* if */
   return ptr;
 }  /* function_type_without_noexcept_exception_spec */
+
+
+a_type_ptr template_arg_type_without_exception_spec(a_type_ptr type)
+/*
+Prior to C++17, an exception specification is not part of a function type, and
+template arguments that differ only in that name the same instance.  The
+instance must not depend on which of them came first.  Return the type to use
+for the template type argument "type": if that is a function type, or a
+(multi-level) pointer or reference to one, or a pointer to member function,
+the same without the exception specification.  Otherwise return "type".
+*/
+{
+  a_type_ptr result = type, base_type = skip_typerefs(type);
+
+  check_assertion(!exc_spec_in_func_type);
+  if (is_function_type(base_type) ||
+      (is_ptr_to_member_type(base_type) &&
+       is_function_type(pm_member_type(base_type)))) {
+    a_type_ptr new_type = f_function_type_without_exception_spec(
+                                            base_type,
+                                            /*only_if_nothrow=*/FALSE);
+    if (new_type != base_type) result = new_type;
+  } else if (is_pointer_type(base_type) || is_any_reference_type(base_type)) {
+    a_type_ptr under_type = type_pointed_to(base_type);
+    a_type_ptr new_type = template_arg_type_without_exception_spec(under_type);
+    if (new_type != under_type) {
+      if (is_pointer_type(base_type)) {
+        result = make_pointer_type(new_type);
+      } else if (is_rvalue_reference_type(base_type)) {
+        result = make_rvalue_reference_type(new_type);
+      } else {
+        result = make_reference_type(new_type);
+      }  /* if */
+    }  /* if */
+  }  /* if */
+  if (result != type && !is_function_type(result)) {
+    /* Preserve cv-qualifiers on the type. */
+    result = make_qualified_type(result, get_type_qualifiers(type));
+  }  /* if */
+  return result;
+}  /* template_arg_type_without_exception_spec */
 
 
 a_type_ptr make_pointer_type_full(a_type_ptr              pointed_to_type,

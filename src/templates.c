@@ -9103,13 +9103,17 @@ static void strip_types_from_template_arg_list(a_template_arg_ptr tap,
 Remove any local typedefs and, if local_only is FALSE, nonreal typedefs from
 the template argument list specified by tap.  This function also strips
 certain type qualifiers that do not distinguish template argument lists (e.g.,
-TQ_NULLABLE).
+TQ_NULLABLE), and exception specifications if they are not part of the type.
 */
 {
   for (; tap != NULL; tap = tap->next) {
     if (is_type_templ_arg(tap) && tap->variant.type != NULL) {
       tap->variant.type = strip_local_and_nonreal_typedefs(tap->variant.type,
                                                            local_only);
+      if (!exc_spec_in_func_type) {
+        tap->variant.type =
+                 template_arg_type_without_exception_spec(tap->variant.type);
+      }  /* if */
     } else if (is_nontype_templ_arg(tap)) {
       if (!tap->is_array_bound_of_unknown_type) {
         a_constant_ptr  cp = tap->variant.constant;
