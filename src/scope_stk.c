@@ -6408,6 +6408,24 @@ class to be defined.
     /* A nested prototype instantiation must be flagged as a nested
        instantiation. */
     scope_stack[depth_scope_stack].nested_instantiation = TRUE;
+    if (is_template && !is_lambda_body && template_sym != NULL &&
+        is_alias_template_symbol(template_sym)) {
+      /* An alias can be used in the declaration of another member, e.g., in
+         a trailing return type.  The parameters of that member are not
+         visible in the alias: look up names in the class next. */
+      a_scope_stack_entry_ptr  ssep = &scope_stack[depth_scope_stack];
+      a_scope_stack_entry_ptr  parent_ssep = previous_scope_of(ssep);
+      while (parent_ssep != NULL &&
+             (scope_is(parent_ssep, sck_func_prototype) ||
+              scope_is(parent_ssep, sck_template_declaration))) {
+        parent_ssep = previous_scope_of(parent_ssep);
+      }  /* while */
+      if (parent_ssep != NULL &&
+          (scope_is(parent_ssep, sck_class_struct_union) ||
+           scope_is(parent_ssep, sck_class_reactivation))) {
+        ssep->previous_scope = scope_depth_of(parent_ssep);
+      }  /* if */
+    }  /* if */
   }  /* if */
   { a_scope_stack_entry_ptr ssep = &scope_stack[depth_scope_stack];
     /* Except in certain prototype instantiation cases, one or more scopes
