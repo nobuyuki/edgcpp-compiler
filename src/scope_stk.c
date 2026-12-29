@@ -12251,12 +12251,22 @@ Pop the current entry off of the pack expansion stack.
   /* Add the old entry to the list of available stack entries. */
   pesep->next = avail_pack_expansion_stack_entries;
   avail_pack_expansion_stack_entries = pesep;
-  pesep = pack_expansion_stack;
-  if (pesep != NULL && !pesep->is_rescan && !pesep->is_deduction) {
+  /* If the expansion this one is nested in, at any level, had the enclosing
+     packs reset to their dependent values, do that again.  In
+       template <int ... E> struct A {
+         template <int ... F, class = X<Y<(E + F) * 10 + E> ...>> void f();
+       };
+     only the entry for the argument of X is marked, and the argument of Y and
+     the parentheses have entries above it. */
+  for (pesep = pack_expansion_stack;
+       pesep != NULL && !pesep->is_rescan && !pesep->is_deduction;
+       pesep = pesep->next) {
     if (pesep->enclosing_packs_reset) {
       reset_enclosing_pack_values();
+      break;
     }  /* if */
-  }  /* if */
+    if (pesep->instantiation_descr != NULL) break;
+  }  /* for */
 }  /* pop_pack_expansion_stack */
 
 #if DEBUG
