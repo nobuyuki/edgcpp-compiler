@@ -8302,7 +8302,7 @@ template parameter list.
            is_typeref_kind(type, trk_is_template_alias)) {
       a_template_ptr            aliased_templ;
       a_template_arg_ptr        aliased_args, tap;
-      a_template_param_ptr      tpp;
+      a_template_param_ptr      tpp, prev_tpp = NULL;
       a_template_symbol_supplement_ptr
                                 aliased_tssp;
       a_template_decl_info_ptr  aliased_tdip;
@@ -8346,6 +8346,12 @@ template parameter list.
             coords->position != tpp->param_num) {
           break;
         }  /* if */
+        if (tpp == prev_tpp) {
+          /* A pack that is expanded more than once, as in
+               template <class ... T> using A = X<T ..., T ...>; */
+          break;
+        }  /* if */
+        prev_tpp = tpp;
       }  /* for */
       if (tap == NULL && tpp == NULL) {
         a_template_decl_info_ptr  tdip;
