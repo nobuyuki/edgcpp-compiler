@@ -18036,6 +18036,33 @@ func_call_expr.)  Issue diagnostics if needed.
 }  /* catch_up_on_checks_for_calls_in_decltype */
 
 
+static a_field_ptr init_capture_captured_by(a_field_ptr fp)
+/*
+If fp is the field of a closure for the capture of an init-capture of a
+lambda around it, return the field of that init-capture: the name still
+denotes the latter.  Otherwise, return fp.
+*/
+{
+  a_type_ptr            class_type = parent_class_or_null(fp);
+  a_lambda_ptr          lambda = NULL;
+  a_lambda_capture_ptr  lcp;
+
+  if (class_type != NULL &&
+      class_type_supp(class_type)->is_lambda_closure_class) {
+    lambda = get_lambda_for_closure_class(class_type);
+  }  /* if */
+  if (lambda != NULL) {
+    for (lcp = lambda->capture_list; lcp != NULL; lcp = lcp->next) {
+      if (lcp->is_indirect_init_capture && lcp->closure_field == fp) {
+        fp = lcp->captured.init_capture_field;
+        break;
+      }  /* if */
+    }  /* for */
+  }  /* if */
+  return fp;
+}  /* init_capture_captured_by */
+
+
 static a_type_ptr decltype_from_operand(an_operand *operand,
                                         a_boolean  *no_parens_matters)
 /*
@@ -18087,7 +18114,7 @@ expression (i.e., id-expression or member access).
       case eok_dot_field:
       case eok_points_to_field:
         check_assertion(arg2->kind == (an_expr_node_kind)enk_field);
-        result = node_field(arg2)->type;
+        result = init_capture_captured_by(node_field(arg2))->type;
         break;
       case eok_dot_static:
       case eok_points_to_static:
