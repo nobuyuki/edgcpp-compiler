@@ -22207,6 +22207,15 @@ indication in *rcblock).
       /* cast_type is not a pointer or reference type; error. */
       cast_type_okay = FALSE;
     }  /* if */
+    if (!cast_type_okay && !is_error_type(cast_type) &&
+        !strict_ansi_mode && is_template_dependent_context() &&
+        is_template_dependent_type(operand.type)) {
+      /* The GNU and Clang compilers do not check the type cast to until the
+         type of the operand is known: the error may be a substitution
+         failure then. */
+      cast_type_okay = TRUE;
+      template_param_case = TRUE;
+    }  /* if */
     if (!cast_type_okay) {
       /* Bad dynamic cast type. */
       err = TRUE;
