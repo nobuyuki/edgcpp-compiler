@@ -7776,6 +7776,26 @@ static void scan_template_variable_declaration(
 			a_template_cache_ptr			decl_cache,
 			a_decl_parse_state_ptr			dps);
 
+static void hide_members_declared_after(a_symbol_ptr  sym)
+/*
+The in-class initializer of the member variable template sym is about to be
+scanned.  It is not a complete-class context: note in the scope of the class
+that members declared after sym are not visible.
+*/
+{
+  a_scope_depth  sd;
+
+  for (sd = depth_scope_stack; sd != NO_SCOPE_DEPTH;
+       sd = scope_stack[sd].previous_scope) {
+    if (scope_is(&scope_stack[sd], sck_class_reactivation) &&
+        same_entities(scope_stack[sd].assoc_type, sym_parent_class(sym))) {
+      scope_stack[sd].decl_seq_for_lookup = sym->decl_seq;
+      break;
+    }  /* if */
+  }  /* for */
+}  /* hide_members_declared_after */
+
+
 void instantiate_template_variable(a_template_instance_ptr  tip,
                                    a_boolean                is_new,
                                    a_boolean                is_use)
@@ -8034,6 +8054,11 @@ expression context) rather than a declaration.
                 ps_options);
       ssep->curr_construct_pragmas = saved_curr_construct_pragmas;
       ssep->pending_pragmas = saved_pending_pragmas;
+    }  /* if */
+    if (is_var_templ_instance && proto_var->initializer_in_class &&
+        template_sym->is_class_member &&
+        var_ptr->template_info->partial_spec_template_arg_list == NULL) {
+      hide_members_declared_after(template_sym);
     }  /* if */
     /* If the first token is an equals sign or a left brace then this is
        not a parenthesized initializer.   Initializers that begin with an

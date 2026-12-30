@@ -15952,7 +15952,7 @@ previously-scanned __builtin_addressof expression, and return the result in
 
   if (rcblock != NULL) {
     /* Redoing semantic analysis on a previously-scanned expression. */
-    check_assertion(rcblock->operator_token == tok_ampersand);
+    check_assertion(rcblock->operator_token == tok_builtin_addressof);
     make_rescan_operands(rcblock, &operand,
                          (an_operand *)NULL, (an_operand *)NULL,
                          &start_position, &start_tok_seq_number,
@@ -15972,11 +15972,12 @@ previously-scanned __builtin_addressof expression, and return the result in
 #if EXTRA_SOURCE_POSITIONS_IN_IL
     end_position = end_pos_curr_token;
 #endif /* EXTRA_SOURCE_POSITIONS_IN_IL */
-    if (!is_template_dependent_context() &&
-        (is_a_prvalue(&operand) || is_an_xvalue(&operand))) {
-      /* It appears that clang doesn't allow xvalues in this case. */
-      error_in_operand(ec_expr_not_an_lvalue_or_function_designator, &operand);
-    }  /* if */
+  }  /* if */
+  if ((is_a_prvalue(&operand) || is_an_xvalue(&operand)) &&
+      (!is_template_dependent_context() ||
+       (rcblock != NULL && !is_template_dependent_type(operand.type)))) {
+    /* It appears that clang doesn't allow xvalues in this case. */
+    error_in_operand(ec_expr_not_an_lvalue_or_function_designator, &operand);
   }  /* if */
   if (is_error_operand(&operand)) {
     err = TRUE;
@@ -18078,6 +18079,33 @@ func_call_expr.)  Issue diagnostics if needed.
 }  /* catch_up_on_checks_for_calls_in_decltype */
 
 
+static a_field_ptr init_capture_captured_by(a_field_ptr fp)
+/*
+If fp is the field of a closure for the capture of an init-capture of a
+lambda around it, return the field of that init-capture: the name still
+denotes the latter.  Otherwise, return fp.
+*/
+{
+  a_type_ptr            class_type = parent_class_or_null(fp);
+  a_lambda_ptr          lambda = NULL;
+  a_lambda_capture_ptr  lcp;
+
+  if (class_type != NULL &&
+      class_type_supp(class_type)->is_lambda_closure_class) {
+    lambda = get_lambda_for_closure_class(class_type);
+  }  /* if */
+  if (lambda != NULL) {
+    for (lcp = lambda->capture_list; lcp != NULL; lcp = lcp->next) {
+      if (lcp->is_indirect_init_capture && lcp->closure_field == fp) {
+        fp = lcp->captured.init_capture_field;
+        break;
+      }  /* if */
+    }  /* for */
+  }  /* if */
+  return fp;
+}  /* init_capture_captured_by */
+
+
 static a_type_ptr decltype_from_operand(an_operand *operand,
                                         a_boolean  *no_parens_matters)
 /*
@@ -18129,7 +18157,7 @@ expression (i.e., id-expression or member access).
       case eok_dot_field:
       case eok_points_to_field:
         check_assertion(arg2->kind == (an_expr_node_kind)enk_field);
-        result = node_field(arg2)->type;
+        result = init_capture_captured_by(node_field(arg2))->type;
         break;
       case eok_dot_static:
       case eok_points_to_static:
@@ -22249,6 +22277,15 @@ indication in *rcblock).
     } else {
       /* cast_type is not a pointer or reference type; error. */
       cast_type_okay = FALSE;
+    }  /* if */
+    if (!cast_type_okay && !is_error_type(cast_type) &&
+        !strict_ansi_mode && is_template_dependent_context() &&
+        is_template_dependent_type(operand.type)) {
+      /* The GNU and Clang compilers do not check the type cast to until the
+         type of the operand is known: the error may be a substitution
+         failure then. */
+      cast_type_okay = TRUE;
+      template_param_case = TRUE;
     }  /* if */
     if (!cast_type_okay) {
       /* Bad dynamic cast type. */
@@ -55260,6 +55297,10 @@ TRUE if the operator is a unary operator, FALSE otherwise.
   switch (kind) {
     case bok_offsetof:
       operator_token = tok_builtin_offsetof;
+      break;
+    case bok_builtin_addressof:
+      operator_token = tok_builtin_addressof;
+      *unary = TRUE;
       break;
     case bok_is_same:
       operator_token = tok_is_same;

@@ -2317,6 +2317,15 @@ whether or not a symbol is acceptable.
              lookup_state->decl_seq != NO_DECL_SEQUENCE_NUMBER &&
              lookup_state->decl_seq < sym->decl_seq) {
     result = FALSE;
+  } else if (ssep != NULL &&
+             scope_is(ssep, sck_class_reactivation) &&
+             ssep->decl_seq_for_lookup != NO_DECL_SEQUENCE_NUMBER &&
+             ssep->decl_seq_for_lookup < sym->decl_seq &&
+             sym->is_class_member &&
+             same_entities(sym_parent_class(sym), ssep->assoc_type)) {
+    /* A member declared after the static data member whose in-class
+       initializer is being scanned. */
+    result = FALSE;
   }  /* if */
   return result;
 }  /* is_acceptable_symbol */
@@ -3777,7 +3786,8 @@ routine.
         lookup_state->check_decl_seq = TRUE;
       }  /* if */
     }  /* if */
-    if (ssep->decl_seq_for_lookup != NO_DECL_SEQUENCE_NUMBER) {
+    if (ssep->decl_seq_for_lookup != NO_DECL_SEQUENCE_NUMBER &&
+        !scope_is(ssep, sck_class_reactivation)) {
       /* If an explicit declaration sequence number was specified in the scope
          stack entry, use that for lookup in this scope. */
       lookup_state->decl_seq = ssep->decl_seq_for_lookup;
