@@ -7741,7 +7741,8 @@ variable to a zero value.
 
 
 static a_dynamic_init_ptr adjust_cleanup_state_for_inner_lifetime_temporaries(
-                                                   a_dynamic_init_ptr temp_dip)
+                                              a_dynamic_init_ptr temp_dip,
+                                              a_dynamic_init_ptr partial_inits)
 /*
 temp_dip points to the destruction for a temporary that is created while
 destructible temporaries in an inner object lifetime are still in
@@ -7752,9 +7753,11 @@ and then the outer-lifetime entity.  Note that some entries on the
 list may be ones indicating freeing of storage on exceptions, rather
 than temporaries in the strict sense.  Also, there may be
 partial-aggregate cleanups in the inner lifetime, and those should be
-ignored.  Return a pointer to the first destruction for a "real"
-temporary on the list, or NULL if only partial-aggregate cleanup
-entries were seen.
+ignored, except for partial_inits and those following it: the
+outer-lifetime entity is not the aggregate they are for, but a temporary
+whose lifetime is extended, bound to a member of that.  Return a pointer
+to the first destruction for a "real" temporary on the list, or NULL if
+only partial-aggregate cleanup entries were seen.
 */
 #if GENERATE_EH_TABLES
 /*
@@ -7772,7 +7775,7 @@ the next thing to be destroyed after that.
   a_destructible_entity_descr_ptr dedp;
   a_dynamic_init_ptr              next_dip;
   /* Skip over any partial-aggregate destructions on the list. */
-  while (temp_dip != NULL &&
+  while (temp_dip != NULL && temp_dip != partial_inits &&
          temp_dip->destruction_is_for_partially_constructed_aggregate) {
 #if GENERATE_EH_TABLES
     temp_dip = temp_dip->destructible_entity_descr->next_in_region_table;
@@ -7790,7 +7793,9 @@ the next thing to be destroyed after that.
 #else /* !GENERATE_EH_TABLES */
   next_dip = temp_dip->next_in_destruction_list;
 #endif /* GENERATE_EH_TABLES */
-  next_dip = adjust_cleanup_state_for_inner_lifetime_temporaries(next_dip);
+  if (temp_dip == partial_inits) partial_inits = next_dip;
+  next_dip = adjust_cleanup_state_for_inner_lifetime_temporaries(
+                                                      next_dip, partial_inits);
   /* Adjust the pointer to the previous entity, to one after this one on
      the cleanup list. */
   dedp->cleanup_state_to_set_when_starting_destruction =
@@ -7823,6 +7828,7 @@ static void add_dyn_init_cleanup(a_dynamic_init_ptr     dip,
                                  an_init_pos_descr_ptr  ipdp,
                                  a_boolean              set_cond_flag_if_any,
                                  a_context_ptr          context,
+                                 a_dynamic_init_ptr     partial_inits,
                                  an_insert_location_ptr insert_location)
 /*
 The code for the initialization at *dip (for the entity whose position
@@ -7831,6 +7837,8 @@ some kind of later cleanup (e.g., destruction).  Put out anything needed
 to put the dynamic init on the cleanup list.  Set any associated
 conditional flag if set_cond_flag_if_any is TRUE; otherwise, do not
 set it.  context is the effective context for the initialization.
+partial_inits is the latest initialization in the current context before
+this one began (see adjust_cleanup_state_for_inner_lifetime_temporaries).
 Any code needed is inserted at *insert_location.
 */
 {
@@ -7875,9 +7883,11 @@ Any code needed is inserted at *insert_location.
       check_assertion_str(curr_context != context,
                           "add_dyn_init_cleanup: curr_context == context");
       temp_dip = adjust_cleanup_state_for_inner_lifetime_temporaries(
-                                          curr_context->latest_initialization);
+                                          curr_context->latest_initialization,
+                                          partial_inits);
       if (temp_dip != NULL) {
-        if (temp_dip->lifetime->destructions == temp_dip) {
+        if (temp_dip->lifetime->destructions == temp_dip &&
+            !temp_dip->destruction_is_for_partially_constructed_aggregate) {
           /* There's no need to emit code to set the cleanup state here: it's
              not necessary because the cleanup state will be set in a moment
              when the destruction of the last temporary begins.  If we were to
@@ -8627,7 +8637,9 @@ code is needed, insert it at *insert_location.
     dip->destructible_entity_descr = alloc_destructible_entity_descr();
     set_var_init_pos_descr(local_static_guard_var, &ipd);
     add_dyn_init_cleanup(dip, &ipd, /*set_cond_flag_if_any=*/FALSE,
-                         curr_context, insert_location);
+                         curr_context,
+                         (a_dynamic_init_ptr)NULL,
+                         insert_location);
   }  /* if */
 }  /* add_local_static_guard_var_cleanup */
 
@@ -8661,7 +8673,9 @@ of code for the handler.  Insert any required code at *insert_location.
   add_to_end_of_destructions_list(dip, curr_object_lifetime,
                                   /*update_parent_destruction_sublist=*/TRUE);
   add_dyn_init_cleanup(dip, &ipd, /*set_cond_flag_if_any=*/FALSE,
-                       curr_context, insert_location);
+                       curr_context,
+                       (a_dynamic_init_ptr)NULL,
+                       insert_location);
 }  /* add_runtime_exception_object_cleanup */
 
 #endif /* ABI_COMPATIBILITY_VERSION > 310 */
@@ -10303,6 +10317,7 @@ C99 mode for the same reason.
   a_boolean          simple_constant_init_opt_ruled_out = FALSE;
   a_boolean          local_static_that_requires_dynamic_init = FALSE;
   a_dynamic_init_ptr latest_initialization_on_entry = NULL;
+  a_dynamic_init_ptr partial_inits_on_entry;
   a_boolean          have_complete_object = TRUE;
   a_boolean          entity_is_wholly_initialized = FALSE;
   a_routine_ptr      ctor_routine;
@@ -10541,7 +10556,9 @@ C99 mode for the same reason.
     /* Update the cleanup information so that this entity will be
        deallocated at the appropriate time. */
     add_dyn_init_cleanup(dealloc_dip, ipdp, /*set_cond_flag_if_any=*/FALSE,
-                         eff_context, eff_insert_location);
+                         eff_context,
+                         (a_dynamic_init_ptr)NULL,
+                         eff_insert_location);
   }  /* if */
 #endif /* VLA_DEALLOCATION_REQUIRED */
   init_expr_lifetime = dip->init_expr_lifetime;
@@ -10573,6 +10590,8 @@ C99 mode for the same reason.
                             &insert_location2,
                             &eff_insert_location);
   }  /* if */
+  /* What was initialized before in the lifetime of the temporaries. */
+  partial_inits_on_entry = curr_context->latest_initialization;
   if (processing_file_scope_init_routine) {
     /* When processing an initialization in the file-scope initialization
        routine, the expressions pointed to are in the file scope, but we
@@ -11261,7 +11280,9 @@ do_keep_constant:
            base class initializations and is already set. */
         add_dyn_init_cleanup(dip, ipdp,
                              /*set_cond_flag_if_any=*/(ctor_init == NULL),
-                             eff_context, eff_insert_location);
+                             eff_context,
+                             partial_inits_on_entry,
+                             eff_insert_location);
       }  /* if */
     }  /* if */
     if (dip->lifetime == NULL && dip->destructible_entity_descr != NULL) {
@@ -12590,7 +12611,9 @@ inserted at *insert_location.
          cleanup region table entry. */
       add_dyn_init_cleanup(dyn_init_to_free_storage, ipdp,
                            /*set_cond_flag_if_any=*/TRUE,
-                           curr_context, insert_location);
+                           curr_context,
+                           (a_dynamic_init_ptr)NULL,
+                           insert_location);
     }  /* if */
   }  /* if */
 }  /* set_up_freeing_of_storage_on_exception */
@@ -17482,7 +17505,9 @@ constructor scope, and also lower the user code.
           /* Add cleanup information. */
           add_dyn_init_cleanup(dyn_init_to_free_storage, &ipd,
                                /*set_cond_flag_if_any=*/TRUE,
-                               curr_context, &expr_insert_location);
+                               curr_context,
+                               (a_dynamic_init_ptr)NULL,
+                               &expr_insert_location);
         }  /* if */
         /* Make "this || (this = new_rout(size))". */
         this_param_node = var_rvalue_expr(this_param_var);
