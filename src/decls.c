@@ -138,6 +138,7 @@ Clear the fields of *is.
   is->resumable = FALSE;
   is->pending_elements = FALSE;
   is->repeated_element = TRUE;
+  is->in_repeated_element = FALSE;
   is->ctor_initializer = FALSE;
   is->is_base_init = FALSE;
   is->paren_as_aggregate_init = FALSE;

@@ -1558,6 +1558,9 @@ Issue any diagnostics at the given position.
       if (is->not_evaluated) {
         options |= CE_COPY_NOT_EVALUATED;
       }  /* if */
+      if (expr_stack != NULL && expr_stack->inside_conditional_expression) {
+        options |= CE_INSIDE_CONDITIONAL_EXPRESSION;
+      }  /* if */
       dip = copy_dynamic_init(fp->initializer, options);
     } else {
       dip = fp->initializer;
@@ -1624,6 +1627,9 @@ Issue any diagnostics at the given position.
         if (is->not_evaluated) {
           options |= CE_COPY_NOT_EVALUATED;
         }  /* if */
+        if (expr_stack != NULL && expr_stack->inside_conditional_expression) {
+          options |= CE_INSIDE_CONDITIONAL_EXPRESSION;
+        }  /* if */
         dip = copy_dynamic_init(dip, options);
         if (dip->destructor != NULL) {
           record_partial_aggregate_cleanup_destruction(dip,
@@ -1637,6 +1643,16 @@ Issue any diagnostics at the given position.
         elem_con->is_partially_initialized = TRUE;
       }  /* if */
       elem_con->type = fp->type;
+      if (!fp->is_init_capture &&
+          is->decl_parse_state != NULL &&
+          !(is->decl_parse_state->sym != NULL &&
+            symbol_is(is->decl_parse_state->sym, sk_field)) &&
+          !is->in_repeated_element &&
+          !(is->paren_as_aggregate_init && !is->non_top_level_aggregate)) {
+        /* An element of a variable: the temporaries that it binds to
+           references live as long as the variable (see core issue 1815). */
+        extend_lifetimes_in_element(elem_con, is->static_lifetime_init);
+      }  /* if */
     }  /* if */
     is->has_dynamic_init_component = TRUE;
   }  /* if */
@@ -2023,13 +2039,16 @@ the position at which diagnostics should be issued.
          trivial (or requires nontrivial handling, such as issuing an error
          because the constructor is explicit). */
       a_constant_ptr  remainder_con;
+      a_boolean       saved_in_repeated_element = is->in_repeated_element;
       nontrivial = TRUE;
       partial_init_flag = FALSE;
       /* Create the element value to use for initialization.  It will be
          placed under a ck_init_repeat entry unless no IL is generated. */
       is->repeated_element = TRUE;
+      is->in_repeated_element = TRUE;
       remainder_con = default_nontrivial_init_constant_for_aggr_member(
                                                          etype, is, diag_pos);
+      is->in_repeated_element = saved_in_repeated_element;
       is->repeated_element = FALSE;
       if (!is->check_validity_only) {
         remainder_con->implicit_aggr_element = TRUE;
@@ -2988,8 +3007,11 @@ members up to end_field, but not including end_field, should be initialized.
                      has_explicit_trivial_default_ctor(cssp) ||
                      (exceptions_enabled && !cssp->has_trivial_destructor)) {
             /* Nontrivial initialization/destruction. */
+            a_boolean  saved_in_repeated_element = is->in_repeated_element;
+            if (atp != NULL) is->in_repeated_element = TRUE;
             init_con = default_nontrivial_init_constant_for_aggr_member(
                                                            ftp, is, diag_pos);
+            is->in_repeated_element = saved_in_repeated_element;
             if (atp != NULL && !is->check_validity_only) {
               /* The field is an array.  Wrap its initializer in an aggregate
                  constant entry (but add a ck_init_repeat if needed). */

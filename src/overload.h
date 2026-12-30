@@ -1323,6 +1323,9 @@ extern a_boolean operand_is_temp_init_full(an_operand       *operand,
 
 extern void temp_init_from_class_prvalue_constant(an_operand *operand);
 
+extern void extend_lifetimes_in_element(a_constant_ptr con,
+                                        a_boolean      static_lifetime);
+
 extern a_boolean is_temp_init_usable_in_optimization(
                                    an_operand         *source_operand,
                                    a_boolean          suppress_dtor,

@@ -636,6 +636,11 @@ typedef struct an_init_state {
 			/* TRUE while processing an element of an aggregate
 			   constant that will appear under a ck_init_repeat
 			   constant (unless no IL is generated). */
+  a_bit_field	in_repeated_element:1;
+			/* TRUE while processing an array element that stands
+			   for several ones, or anything within it (unlike
+			   repeated_element, which is reset for what is within
+			   the element). */
   a_bit_field	ctor_initializer:1;
 			/* TRUE for an entry representing the initializer for
 			   a ctor-initializer. */
