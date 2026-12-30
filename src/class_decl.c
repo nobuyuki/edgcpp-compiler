@@ -4552,6 +4552,11 @@ In C++17 mode, the initializer need not be a constant-expression.
     push_class_and_template_reactivation_scope(
           class_type, /*is_template_based=*/gpp_mode,
           /*extend_namespace=*/TRUE);
+    if (template_sym != NULL) {
+      /* The initializer is not a complete-class context: members declared
+         after this one are not visible in it. */
+      scope_stack_top().decl_seq_for_lookup = var_sym->decl_seq;
+    }  /* if */
     push_lexical_state_stack();
     rescan_shared_reusable_cache(move_from(&token_cache));
     /* Re-create a declaration parsing state before parsing the
