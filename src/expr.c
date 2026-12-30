@@ -15909,7 +15909,7 @@ previously-scanned __builtin_addressof expression, and return the result in
 
   if (rcblock != NULL) {
     /* Redoing semantic analysis on a previously-scanned expression. */
-    check_assertion(rcblock->operator_token == tok_ampersand);
+    check_assertion(rcblock->operator_token == tok_builtin_addressof);
     make_rescan_operands(rcblock, &operand,
                          (an_operand *)NULL, (an_operand *)NULL,
                          &start_position, &start_tok_seq_number,
@@ -15929,11 +15929,12 @@ previously-scanned __builtin_addressof expression, and return the result in
 #if EXTRA_SOURCE_POSITIONS_IN_IL
     end_position = end_pos_curr_token;
 #endif /* EXTRA_SOURCE_POSITIONS_IN_IL */
-    if (!is_template_dependent_context() &&
-        (is_a_prvalue(&operand) || is_an_xvalue(&operand))) {
-      /* It appears that clang doesn't allow xvalues in this case. */
-      error_in_operand(ec_expr_not_an_lvalue_or_function_designator, &operand);
-    }  /* if */
+  }  /* if */
+  if ((is_a_prvalue(&operand) || is_an_xvalue(&operand)) &&
+      (!is_template_dependent_context() ||
+       (rcblock != NULL && !is_template_dependent_type(operand.type)))) {
+    /* It appears that clang doesn't allow xvalues in this case. */
+    error_in_operand(ec_expr_not_an_lvalue_or_function_designator, &operand);
   }  /* if */
   if (is_error_operand(&operand)) {
     err = TRUE;
@@ -55048,6 +55049,10 @@ TRUE if the operator is a unary operator, FALSE otherwise.
   switch (kind) {
     case bok_offsetof:
       operator_token = tok_builtin_offsetof;
+      break;
+    case bok_builtin_addressof:
+      operator_token = tok_builtin_addressof;
+      *unary = TRUE;
       break;
     case bok_is_same:
       operator_token = tok_is_same;
