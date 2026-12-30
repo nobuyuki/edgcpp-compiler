@@ -25011,29 +25011,41 @@ static void extend_lifetimes_in_constant(a_constant_ptr con,
   if (con->explicit_parentheses_on_aggregate) return;
   for (con = con->variant.aggregate.first_constant; con != NULL;
        con = con->next) {
-    if (con->kind == (a_constant_repr_kind)ck_aggregate) {
-      extend_lifetimes_in_constant(con, static_lifetime);
-    } else if (con->kind == (a_constant_repr_kind)ck_dynamic_init) {
-      a_dynamic_init_ptr  dip = con->variant.dynamic_init.ptr;
-      if (dip->is_creation_of_initializer_list_object) {
-        extend_temporary_lifetime(
-                         effective_dynamic_init_for_initializer_list_object(
-                                                       dip, (a_type **)NULL),
-                         static_lifetime);
-      } else if (dyn_init_is(dip, dik_expression)) {
-        an_expr_node_ptr  node = skip_parens(dip->variant.expression);
-        if (is_operation_node(node) &&
-            node_operator_is(node, eok_reference_to)) {
-          (void)extend_top_temporary_lifetimes(
-                                           node->variant.operation.operands,
-                                           static_lifetime);
-        }  /* if */
-      } else {
-        extend_lifetimes_in_aggregate(dip, static_lifetime);
-      }  /* if */
-    }  /* if */
+    extend_lifetimes_in_element(con, static_lifetime);
   }  /* for */
 }
+
+void extend_lifetimes_in_element(a_constant_ptr con,
+                                 a_boolean      static_lifetime)
+/*
+con is the initializer of an element of an aggregate that is a variable, or
+whose lifetime is extended.  Extend the lifetimes of the temporaries that it
+binds to references, either to block scope (static_lifetime == FALSE) or
+static lifetime (static_lifetime == TRUE).
+*/
+{
+  if (con->kind == (a_constant_repr_kind)ck_aggregate) {
+    extend_lifetimes_in_constant(con, static_lifetime);
+  } else if (con->kind == (a_constant_repr_kind)ck_dynamic_init) {
+    a_dynamic_init_ptr  dip = con->variant.dynamic_init.ptr;
+    if (dip->is_creation_of_initializer_list_object) {
+      extend_temporary_lifetime(
+                       effective_dynamic_init_for_initializer_list_object(
+                                                     dip, (a_type **)NULL),
+                       static_lifetime);
+    } else if (dyn_init_is(dip, dik_expression)) {
+      an_expr_node_ptr  node = skip_parens(dip->variant.expression);
+      if (is_operation_node(node) &&
+          node_operator_is(node, eok_reference_to)) {
+        (void)extend_top_temporary_lifetimes(
+                                         node->variant.operation.operands,
+                                         static_lifetime);
+      }  /* if */
+    } else {
+      extend_lifetimes_in_aggregate(dip, static_lifetime);
+    }  /* if */
+  }  /* if */
+}  /* extend_lifetimes_in_element */
 
 static void extend_lifetimes_in_aggregate(a_dynamic_init_ptr dip,
                                                  a_boolean static_lifetime)
