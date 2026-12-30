@@ -11515,7 +11515,8 @@ make_proxy_type_if_needed:
           expr_pos_error(ec_offsetof_nonfield, &member_position);
           make_error_operand(result);
           goto after_switch;
-        } else if (is_any_reference_type(
+        } else if (!(gpp_mode || clang_mode) &&
+                   is_any_reference_type(
                                         member_sym->variant.field.ptr->type)) {
           expr_pos_error(ec_offsetof_ref_field, &member_position);
           make_error_operand(result);
@@ -15889,6 +15890,13 @@ indication in *rcblock).
     record_type_operand_position_for_rescan(args, &type_position);
     /* The second operand is the selection expression. */
     args->next = make_node_from_operand(&local_result);
+    if (is_operation_node(args->next) &&
+        node_operator_is(args->next, eok_ref_indirect)) {
+      /* The GNU and Clang compilers give the offset of a member that is a
+         reference (fold_offsetof gives the error for a member of what one
+         refers to). */
+      args->next = args->next->variant.operation.operands;
+    }  /* if */
     /* Finally, create the node representing the offsetof operation, and
        fold it into a constant if possible. */
     node = alloc_expr_node((an_expr_node_kind)enk_builtin_operation);

@@ -8000,6 +8000,11 @@ it is non-NULL).  Otherwise, return TRUE.
     case eok_address_of:
       /* Just continue for these. */
       break;
+    case eok_ref_indirect:
+      /* A member of what a member of reference type refers to. */
+      okay = FALSE;
+      if (pos != NULL) pos_error(ec_offsetof_ref_field, pos);
+      break;
     default:
       unexpected_condition();
   }  /* switch */
