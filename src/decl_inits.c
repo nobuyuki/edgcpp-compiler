@@ -1558,6 +1558,9 @@ Issue any diagnostics at the given position.
       if (is->not_evaluated) {
         options |= CE_COPY_NOT_EVALUATED;
       }  /* if */
+      if (expr_stack != NULL && expr_stack->inside_conditional_expression) {
+        options |= CE_INSIDE_CONDITIONAL_EXPRESSION;
+      }  /* if */
       dip = copy_dynamic_init(fp->initializer, options);
     } else {
       dip = fp->initializer;
@@ -1623,6 +1626,9 @@ Issue any diagnostics at the given position.
                                            CE_COPIED_CONSTANTS_MAY_BE_SHARED;
         if (is->not_evaluated) {
           options |= CE_COPY_NOT_EVALUATED;
+        }  /* if */
+        if (expr_stack != NULL && expr_stack->inside_conditional_expression) {
+          options |= CE_INSIDE_CONDITIONAL_EXPRESSION;
         }  /* if */
         dip = copy_dynamic_init(dip, options);
         if (dip->destructor != NULL) {
