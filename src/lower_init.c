@@ -10206,7 +10206,11 @@ un-initialized.
                                have_complete_object,
                                make_address_of_init_entity_node(ipdp,
                                                    /*using_as_dest=*/TRUE),
-                               ipdp->num_elem_node,
+                               /* The number is that of the whole array: not
+                                  for one of its elements. */
+                               (is_incomplete_array_type(entity_type) ||
+                                is_vla_type(entity_type)) ?
+                                 ipdp->num_elem_node : (an_expr_node_ptr)NULL,
                                (a_targ_size_t)0,
                                insert_location);
   }  /* if */
