@@ -25051,7 +25051,9 @@ static void extend_lifetimes_in_aggregate(a_dynamic_init_ptr dip,
                                                  a_boolean static_lifetime)
 {
   dip = skip_constexpr_init_folding(dip);
-  if (dyn_init_is(dip, dik_nonconstant_aggregate) &&
+  /* (The members of a closure are initialized by its init-captures.) */
+  if ((dyn_init_is(dip, dik_nonconstant_aggregate) ||
+       dyn_init_is(dip, dik_lambda)) &&
       dip->variant.constant.ptr != NULL &&
       dip->variant.constant.ptr->kind == (a_constant_repr_kind)ck_aggregate) {
     extend_lifetimes_in_constant(dip->variant.constant.ptr,
