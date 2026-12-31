@@ -17519,6 +17519,13 @@ done:
 }  /* look_up_member_in_substituted_parent */
 
 
+a_type_ptr type_of_rescanned_cast = NULL;
+			/* The type of the functional-notation cast whose
+			   type is being substituted (see
+			   make_cast_rescan_operands).  If it is "typename
+			   T::X", X can turn out to be a class template whose
+			   arguments are to be deduced. */
+
 a_symbol_ptr copy_parent_type_with_substitution(
 			a_symbol_ptr			sym,
 			a_type_ptr			parent_type,
@@ -17614,7 +17621,12 @@ known to be a type.
            was just a class.  Get the corresponding instance using the template
            argument list from the original parent class. */
         if (!is_any_template_instance_class_symbol(sym) &&
-            !is_template_alias_instance_symbol(sym)) {
+            !is_template_alias_instance_symbol(sym) &&
+            class_template_arg_deduction_enabled && is_type_symbol(sym) &&
+            type_symbol_type(sym) == type_of_rescanned_cast) {
+          /* The caller makes a placeholder for a deduced class. */
+        } else if (!is_any_template_instance_class_symbol(sym) &&
+                   !is_template_alias_instance_symbol(sym)) {
           /* The original symbol was not a template instance.  This is an
              error. */
           subst_fail(*copy_error);
@@ -18488,7 +18500,11 @@ a pointer over a reference type or creating an array of references.
           goto done;
         }  /* if */
         if (sym != NULL) sym = fundamental_symbol_of(sym);
-        if (sym == NULL || !is_type_symbol(sym)) {
+        if (sym != NULL && !*copy_error && is_class_template_symbol(sym) &&
+            class_template_arg_deduction_enabled &&
+            type == type_of_rescanned_cast) {
+          type = make_class_template_placeholder(sym, source_pos);
+        } else if (sym == NULL || !is_type_symbol(sym)) {
           /* The type was specified as something like A<T>::B, but the
              substituted "A<T>" does not contain a B, or the B found is not
              a type. */

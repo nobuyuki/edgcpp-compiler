@@ -5487,6 +5487,8 @@ top_of_routine:
 }  /* arg_list_from_dyn_init */
 
 
+extern a_type_ptr type_of_rescanned_cast;	/* In templates.c. */
+
 void make_cast_rescan_operands(a_rescan_control_block *rcblock,
                                a_dynamic_init_ptr     dip,
                                a_source_position      *start_position,
@@ -5563,7 +5565,12 @@ dynamic init that underlies the cast, or NULL if there isn't one.
   }  /* if */
   /* Determine the result type for the cast. */
   check_assertion(eriep != NULL && eriep->type != NULL);
-  *cast_type = do_type_substitution_for_rescan(orig_type, rcblock, eriep);
+  { a_type_ptr  saved_type = type_of_rescanned_cast;
+    type_of_rescanned_cast = rcblock->operator_token == tok_typename
+                                                           ? orig_type : NULL;
+    *cast_type = do_type_substitution_for_rescan(orig_type, rcblock, eriep);
+    type_of_rescanned_cast = saved_type;
+  }
   if (actual_dip != NULL) *actual_dip = dip;
   if (dip != NULL && dip->rescan_info != NULL &&
       is_braced_init_list_operand(&dip->rescan_info->saved_operand)) {
