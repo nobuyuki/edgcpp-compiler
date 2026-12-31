@@ -4467,7 +4467,11 @@ In C++17 mode, the initializer need not be a constant-expression.
   check_assertion(symbol_is(var_sym, sk_static_data_member) ||
                   symbol_is(var_sym, sk_variable));
   complete_type_is_needed(var->type);
-  if (gpp_mode && var->is_template_variable) {
+  if (var->init_kind != (an_init_kind)initk_none) {
+    /* The initializer was scanned already, e.g., that of a prototype
+       instantiation when it was declared.  (Its token cache, if any, is for
+       the instances.) */
+  } else if (gpp_mode && var->is_template_variable) {
     /* For GNU and Clang static data members, we record a cache in the static
        data member supplement. */
     a_static_data_member_supplement_ptr
