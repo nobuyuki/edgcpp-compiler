@@ -42080,6 +42080,8 @@ These cases are handled here by coalescing two tokens.
 }  /* check_for_pcc_compound_assignment_operators */
 
 
+extern a_boolean pretty_enclosing_function;  /* (See il_to_str.c.) */
+
 /* The typedefs put out, if to be told of, and whether any are. */
 static a_type_ptr pretty_typedefs[64];
 static int        pretty_typedef_count = 0;
@@ -42090,6 +42092,7 @@ static a_boolean pretty_typedef_is_invisible(a_type_ptr type,
                                                     a_type_ptr *resolved)
 {
   int i;
+  if (pretty_enclosing_function) return is_template_dependent_type(type);
   if (!pretty_typedefs_shown ||
       pretty_octl->curr_template_arg_depth != 0 ||
       is_template_dependent_type(type)) {

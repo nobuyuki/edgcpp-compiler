@@ -797,6 +797,10 @@ int               form_name_as_gnu = 0;
 a_type_ptr        pretty_routine = NULL;
 int               pretty_args = -1;
 static a_boolean  pretty_all = FALSE;
+/* Whether the name is that of an enumerator; whether the function around a
+   local type is put out. */
+static a_boolean  pretty_enumerator = FALSE;
+a_boolean         pretty_enclosing_function = FALSE;
 
 
 void form_template_args(a_template_arg_ptr                    tap,
@@ -945,6 +949,56 @@ for a lambda closure class.
 static void form_tag_kind(a_type_kind                           kind,
                           an_il_to_str_output_control_block_ptr octl);
 
+#if !STANDALONE_UTILITY_PROGRAM
+static void form_lambda_name_as_gnu(
+                                    a_type_ptr                            type,
+                                    an_il_to_str_output_control_block_ptr octl)
+/*
+Output the name of a closure class as GCC does: "<lambda(int, auto:1)>".
+*/
+{
+  a_routine_ptr  rp = lambda_body_for_closure(type);
+
+  octl->output_str("<lambda(", octl);
+  if (rp != NULL) {
+    a_routine_type_supplement_ptr  rtsp = rout_type_supp(rp->type);
+    a_param_type_ptr               param = rtsp->param_type_list;
+    int                            autos = 0;
+    for (; param != NULL; param = param->next) {
+      sizeof_t  start = pos_in_temp_text_buffer, i;
+      form_type(param->type, octl);
+      /* Number the first "auto" of the parameter. */
+      for (i = start; i + 4 <= pos_in_temp_text_buffer; ++i) {
+        if (strncmp(temp_text_buffer + i, "auto", 4) == 0 &&
+            (i == start || !isalnum((unsigned char)temp_text_buffer[i-1])) &&
+            (i + 4 == pos_in_temp_text_buffer ||
+             !(isalnum((unsigned char)temp_text_buffer[i+4]) ||
+               temp_text_buffer[i+4] == '_'))) {
+          char      tail[100], number[24];
+          sizeof_t  len = pos_in_temp_text_buffer - (i + 4);
+          if (len < sizeof(tail)) {
+            (void)memcpy(tail, temp_text_buffer + i + 4, len);
+            tail[len] = '\0';
+            (void)snprintf(number, sizeof(number), ":%d", ++autos);
+            pos_in_temp_text_buffer = i + 4;
+            octl->output_str(number, octl);
+            octl->output_str(tail, octl);
+          }  /* if */
+          break;
+        }  /* if */
+      }  /* for */
+      if (param->is_parameter_pack) octl->output_str(" ...", octl);
+      if (param->next != NULL) octl->output_str(", ", octl);
+    }  /* for */
+    if (rtsp->has_ellipsis) {
+      octl->output_str(rtsp->param_type_list != NULL ? ", ..." : "...", octl);
+    }  /* if */
+  }  /* if */
+  octl->output_str(")>", octl);
+}  /* form_lambda_name_as_gnu */
+#endif /* !STANDALONE_UTILITY_PROGRAM */
+
+
 static
 a_boolean form_name_if_lambda(a_source_correspondence               *scp,
                               an_il_entry_kind                      entry_kind,
@@ -963,6 +1017,10 @@ generate a name for it and return TRUE (FALSE otherwise).
       a_boolean  gen_signature = FALSE;
 #if !STANDALONE_UTILITY_PROGRAM
       gen_signature = in_front_end;
+      if (form_name_as_gnu && gen_signature) {
+        form_lambda_name_as_gnu(type, octl);
+        return TRUE;
+      }  /* if */
 #endif /* !STANDALONE_UTILITY_PROGRAM */
       result = TRUE;
       octl->output_str("lambda []", octl);
@@ -1021,6 +1079,9 @@ The output includes template arguments on template classes.
   if (name == NULL) {
     if (form_name_if_lambda(scp, entry_kind, octl)) {
       /* For a lambda, the name will be emitted by form_name_if_lambda. */
+    } else if (form_name_as_gnu && entry_kind == iek_namespace &&
+               !pretty_enumerator) {
+      octl->output_str("{anonymous}", octl);
     } else {
       /* For entities without names, use <unnamed>. */
       check_assertion(!octl->gen_compilable_code);
@@ -1100,6 +1161,49 @@ The output includes template arguments on template classes.
 }  /* form_unqualified_name */
 
 
+static void form_type_scope(a_type_ptr                            type,
+                            an_il_to_str_output_control_block_ptr octl)
+/*
+Output the qualifier of a class or enum type; as GCC does, that is the function
+around a local one, "f(int)::", if form_name_as_gnu.
+*/
+{
+  a_source_correspondence *scp = &type->source_corresp;
+  a_routine_ptr           rp = form_name_as_gnu ? scp->enclosing_routine : NULL;
+
+  if (rp == NULL || scp->is_class_member) {
+    if (scp_is_lambda_closure_class(scp, iek_type) &&
+        class_type_supp(type)->defined_in_variable_initializer &&
+        class_type_supp(type)->lambda_parent.variable != NULL &&
+        class_type_supp(type)->lambda_parent.variable->is_template_variable &&
+        !class_type_supp(type)->lambda_parent.variable->
+                                             source_corresp.is_class_member) {
+      /* GCC puts out no scope for a lambda of a variable template. */
+    } else {
+      form_qualifier(scp->parent_scope, octl);
+    }  /* if */
+  } else if (rp->is_lambda_body && rp->source_corresp.is_class_member) {
+    form_name(&parent_class_of(rp)->source_corresp, iek_type, octl);
+    octl->output_str("::", octl);
+  } else {
+    a_type_ptr  rout_type = skip_typerefs(rp->type);
+    a_type_ptr  saved_routine = pretty_routine;
+    a_boolean   saved_enclosing = pretty_enclosing_function;
+    pretty_enclosing_function = TRUE;
+    form_name(&rp->source_corresp, iek_routine, octl);
+    if (rp->template_arg_list != NULL) {
+      form_template_args(rp->template_arg_list, /*tpp=*/NULL, octl);
+    }  /* if */
+    /* (Without its exception specification.) */
+    pretty_routine = rout_type;
+    form_function_declarator(rout_type, octl);
+    pretty_routine = saved_routine;
+    pretty_enclosing_function = saved_enclosing;
+    octl->output_str("::", octl);
+  }  /* if */
+}  /* form_type_scope */
+
+
 static void form_namespace_qualifier(
                                     a_namespace_ptr                       nsp,
                                     an_il_to_str_output_control_block_ptr octl)
@@ -1140,7 +1244,7 @@ octl.  Called only for C++.  */
     a_boolean                   output_base_name = TRUE;
 
     /* Use recursion to handle multiple levels of nesting. */
-    form_qualifier(scp->parent_scope, octl);
+    form_type_scope(class_type, octl);
     /* Do the last level. */
     /* Ignore anonymous unions. */
     ctsp = class_type->variant.class_struct_union.extra_info;
@@ -1194,7 +1298,7 @@ C++.
     a_source_correspondence *scp = &enum_type->source_corresp;
 
     /* Use recursion to handle multiple levels of nesting. */
-    form_qualifier(scp->parent_scope, octl);
+    form_type_scope(enum_type, octl);
     /* Do the last level. */
     form_unqualified_name(scp, iek_type, octl);
     octl->output_str("::", octl);
@@ -1316,11 +1420,18 @@ output in the way described by octl.
                         "form_name: doesn't handle compilable output");
     /* If the name is a member of a class or namespace in C++, output the
        qualifier. */
-    if (il_header.source_language == sl_Cplusplus &&
-        !scp_is_lambda_closure_class(scp, kind)) {
+    a_boolean  saved_enumerator = pretty_enumerator;
+    pretty_enumerator = kind == iek_constant;
+    if (form_name_as_gnu && kind == iek_type &&
+        (is_immediate_class_type((a_type_ptr)scp) ||
+         is_immediate_enum_type((a_type_ptr)scp))) {
+      form_type_scope((a_type_ptr)scp, octl);
+    } else if (il_header.source_language == sl_Cplusplus &&
+               !scp_is_lambda_closure_class(scp, kind)) {
       /* Suppress the qualifier for lambda closure classes. */
       form_qualifier(scp->parent_scope, octl);
     }  /* if */
+    pretty_enumerator = saved_enumerator;
 #if MICROSOFT_EXTENSIONS_ALLOWED
     form_property_or_event_name_as_qualifier_if_needed(scp, kind, octl);
 #endif /* MICROSOFT_EXTENSIONS_ALLOWED */
