@@ -60043,7 +60043,10 @@ function operand: The selector is then returned in *bound_function_selector.
     if (right_pesep != NULL && right_pesep->is_suppression) {
       pack_processing_suppressed = TRUE;
     }  /* if */
-    record_pack_expansion_ellipsis_position(&ellipsis_pos);
+    if (any_more) {
+      /* (Otherwise the pack is known to be empty, and there is no context.) */
+      record_pack_expansion_ellipsis_position(&ellipsis_pos);
+    }  /* if */
     if (!unary && !left_associative && right_pesep != NULL) {
       /* Prevent an error from being issued if this is not a pack, since we
          already saw a pack in the first operand. */
