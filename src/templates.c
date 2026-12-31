@@ -21397,6 +21397,9 @@ to an entry used to record detailed source position information.
     }  /* if */
     if (is_deduction_guide) {
       a_type_ptr	new_type_ptr;
+reparse_guide:
+      a_token_sequence_number  guide_tsn = curr_token_sequence_number;
+      a_decl_parse_callback    *guide_actions = state->end_of_parse_actions;
       (void)get_token();
       function_declarator(state, di_flags, &new_type_ptr, func_info,
                           (a_symbol_locator*)NULL, parent_class,
@@ -21411,6 +21414,13 @@ to an entry used to record detailed source position information.
       /* The locator will be updated later on in
          deduction_guide_template_declaration. */
       clear_locator(locator, &null_source_position);
+      if (is_initial_decl && state->variant.auto_params != NULL &&
+          !state->is_abbr_func_template) {
+        /* As for other function templates (see below). */
+        prepare_to_reparse_func_template_declarator_with_auto_params(
+                                guide_tsn, guide_actions, func_info, locator);
+        goto reparse_guide;
+      }  /* if */
       if (new_type_ptr->kind == (a_type_kind)tk_routine) {
         new_type_ptr->variant.routine.return_type = state->specifiers_type;
       } else {
@@ -33081,8 +33091,11 @@ records additional position information.
 
   check_assertion(curr_token == tok_lparen &&
                   dps->has_deducible_class_templ_args);
-  (void)get_token();
   clear_func_info(&func_info);
+reparse_guide:
+  a_token_sequence_number  guide_tsn = curr_token_sequence_number;
+  a_decl_parse_callback    *guide_actions = dps->end_of_parse_actions;
+  (void)get_token();
   function_declarator(dps, di_flags, &new_type_ptr, &func_info,
                       (a_symbol_locator*)NULL, parent_class,
                       /*is_nonstatic_member=*/FALSE,
@@ -33093,6 +33106,13 @@ records additional position information.
                       /*disallow_default_args=*/TRUE,
                       /*disallow_exception_spec=*/FALSE,
                       decl_pos_block);
+  if (dps->variant.auto_params != NULL && !dps->is_abbr_func_template) {
+    /* As for other function templates. */
+    clear_locator(&locator, &null_source_position);
+    prepare_to_reparse_func_template_declarator_with_auto_params(
+                              guide_tsn, guide_actions, &func_info, &locator);
+    goto reparse_guide;
+  }  /* if */
   if (new_type_ptr->kind == (a_type_kind)tk_routine) {
     new_type_ptr->variant.routine.return_type = dps->specifiers_type;
   } else {
