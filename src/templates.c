@@ -21438,7 +21438,7 @@ reparse_guide:
                           /*is_destructor=*/FALSE,
                           /*is_finalizer=*/FALSE,
                           /*disallow_default_args=*/FALSE,
-                          /*disallow_exception_spec=*/TRUE,
+                          /*disallow_exception_spec=*/!gnu_mode,
                           decl_pos_block);
       /* The locator will be updated later on in
          deduction_guide_template_declaration. */

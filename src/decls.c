@@ -21771,7 +21771,7 @@ placeholder type corresponding to the template name that was just scanned).
                       /*is_destructor=*/FALSE,
                       /*is_finalizer=*/FALSE,
                       /*disallow_default_args=*/FALSE,
-                      /*disallow_exception_spec=*/TRUE,
+                      /*disallow_exception_spec=*/!gnu_mode,
                       decl_pos_block);
   if (dps->variant.auto_params != NULL) {
     a_token_kind  final_token = tok_semicolon;
