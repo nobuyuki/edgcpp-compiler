@@ -14318,7 +14318,8 @@ will be performed (after overload resolution).
   if (scope_stack_top().in_prototype_instantiation) {
     /* Suppress access checking during prototype instantiations.  Access
        checking cannot be done for a template, only for instances. */
-  }  else if (scope_stack_top().is_rescan &&
+  }  else if ((scope_stack_top().is_rescan ||
+               scope_stack_top().in_nonreal_instantiation) &&
               symbol->is_class_member &&
               is_member_of_prototype_instantiation(symbol)) {
     /* In a rescan context don't recheck the access of a member of a prototype

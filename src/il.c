@@ -19486,6 +19486,24 @@ of typerefs.
 }  /* unqual_type_of_copied_template_expr */
 
 
+static void copy_constant_and_expression(a_constant_ptr  from,
+                                         a_constant_ptr  to)
+/*
+Copy the constant from to the temporary constant to.  An expression that is
+found by the address of from (see make_local_expr_node_ref) is not found by
+that of the copy, so make the copy point to it.
+*/
+{
+  copy_constant(from, to);
+  if (constant_is(to, ck_template_param) && tpck_is(to, tpck_expression) &&
+      to->variant.template_param.local_expr_ref) {
+    to->variant.template_param.variant.expr =
+                                        expr_node_from_tpck_expression(from);
+    to->variant.template_param.local_expr_ref = FALSE;
+  }  /* if */
+}  /* copy_constant_and_expression */
+
+
 static void cast_copied_template_param_expr(an_expr_node_ptr  *expr,
                                             a_constant        *constant,
                                             a_constant_ptr    *alloc_con,
@@ -19514,7 +19532,7 @@ gives the source position for errors.
       if (*alloc_con != NULL) {
         /* Drop back from an allocated to an unallocated copy of the
            constant. */
-        copy_constant(*alloc_con, constant);
+        copy_constant_and_expression(*alloc_con, constant);
         *alloc_con = NULL;
       }  /* if */
       /* Cast the constant to the new type. */
@@ -20585,6 +20603,8 @@ TRUE.
 
 extern void sync_local_scopes(void);  /* In scope_stk.c */
 
+a_boolean lambda_rescan_is_known;	/* The template arguments of the scan
+					   are not dependent. */
 an_expr_stack_entry_ptr lambda_rescan;  /* That of the scan */
 
 static a_boolean requires_in_expansion(
@@ -21011,7 +21031,21 @@ copy_template_param_expr for the parameter descriptions.
     lambda_rescan = expr_stack;
     a_subst_pairs_array const *saved_levels = scan_levels;
     scan_levels = &rescan_levels;
+    extern a_boolean known_args_are_dependent(a_template_arg_ptr list);
+    a_boolean saved_known = lambda_rescan_is_known;
+    lambda_rescan_is_known = TRUE;
+    for (size_t i = 0; i < rescan_levels.length(); ++i) {
+      /* (The levels have a copy of the list, of which an argument may be in
+         the making.) */
+      if (known_args_are_dependent(rescan_levels[i].params ==
+                                                        template_param_list ?
+                                   template_arg_list :
+                                   rescan_levels[i].args)) {
+        lambda_rescan_is_known = FALSE;
+      }  /* if */
+    }  /* for */
     scan_lambda_expression(&result_operand);
+    lambda_rescan_is_known = saved_known;
     lambda_rescan = saved_rescan;
     scan_levels = saved_levels;
     a_boolean rescan_failed = expr_stack->any_suppressed_error;
@@ -21288,9 +21322,15 @@ options is a set of substitution options.
             new_operand_2 == NULL &&
             new_operand_3 == NULL) {
           /* All the operands are constant. */
-          if (alloc_con_1 != NULL) copy_constant(alloc_con_1, constant_1);
-          if (alloc_con_2 != NULL) copy_constant(alloc_con_2, constant_2);
-          if (alloc_con_3 != NULL) copy_constant(alloc_con_3, constant_3);
+          if (alloc_con_1 != NULL) {
+            copy_constant_and_expression(alloc_con_1, constant_1);
+          }  /* if */
+          if (alloc_con_2 != NULL) {
+            copy_constant_and_expression(alloc_con_2, constant_2);
+          }  /* if */
+          if (alloc_con_3 != NULL) {
+            copy_constant_and_expression(alloc_con_3, constant_3);
+          }  /* if */
           /* Do not fold if any of the constants is still a
              template parameter constant. */
           if ((constant_1->kind != (a_constant_repr_kind)ck_template_param ||
@@ -22441,7 +22481,7 @@ copy_template_param_con for the meaning of the remaining parameters.
   } else {
     a_boolean      did_not_fold;
     an_error_code  error_detected;
-    if (other_con != NULL) *constant = *other_con;
+    if (other_con != NULL) copy_constant_and_expression(other_con, constant);
     /* Do the cast again with the type and constant after substitution. */
     type_change_constant_full(constant, new_type,
                               !explicit_cast,
@@ -23194,7 +23234,7 @@ options.
                              new_type, source_pos, new_options, copy_error,
                              ctws_state, constant);
           if (other_con != NULL) {
-            copy_constant(other_con, constant);
+            copy_constant_and_expression(other_con, constant);
           }  /* if */
           type_change_constant_full(constant, new_type,
                                     /*is_implicit_cast=*/FALSE,
@@ -35087,6 +35127,7 @@ of the front end.
   a_subst_frame::top = NULL;
   a_constraint_element::next = NULL;
   lambda_rescan = NULL;
+  lambda_rescan_is_known = FALSE;
   last_routine_scope_variable_found = NULL;
 #if DEBUG
   num_shareable_constants                = 0;

@@ -26,6 +26,7 @@ folding.c -- Folding routines.
 #include "interpret.h"
 #include "layout.h"
 #include "exprutil.h"
+#include "il_walk.h"
 #if DO_IL_LOWERING
 #include "lower_il.h"
 #endif /* DO_IL_LOWERING */
@@ -12534,6 +12535,46 @@ allocated and returned.
 }  /* constant_value_at_address */
 
 
+static void check_for_call(an_expr_node_ptr                    expr,
+                           an_expr_or_stmt_traversal_block_ptr tblock)
+/*
+Set tblock->result and tblock->terminate to TRUE if expr is a call.  Called via
+traverse_expr from evaluation_would_instantiate.
+*/
+{
+  if (expr->kind == (an_expr_node_kind)enk_operation) {
+    switch (expr->variant.operation.kind) {
+      case eok_call:
+      case eok_dot_member_call:
+      case eok_points_to_member_call:
+      case eok_dot_pm_call:
+      case eok_points_to_pm_call:
+        tblock->result = TRUE;
+        tblock->terminate = TRUE;
+        break;
+      default:
+        break;
+    }  /* switch */
+  }  /* if */
+}  /* check_for_call */
+
+
+static a_boolean evaluation_would_instantiate(an_expr_node_ptr  expr)
+/*
+Return TRUE if expr is in an unevaluated operand and contains a call:
+evaluating it would instantiate the body of the function without need.
+*/
+{
+  an_expr_or_stmt_traversal_block  tblock;
+
+  if (expr_stack == NULL || expr_stack->potentially_evaluated) return FALSE;
+  clear_expr_or_stmt_traversal_block(&tblock);
+  tblock.process_expr = check_for_call;
+  traverse_expr(expr, &tblock);
+  return tblock.result;
+}  /* evaluation_would_instantiate */
+
+
 a_constant_ptr constant_value_addressed_by_node(an_expr_node_ptr  expr)
 /*
 If expr (which must be a glvalue) is a constant address of a constant
@@ -12544,7 +12585,7 @@ the variable to which p points has a constant value, return that value.
 {
   a_constant_ptr result_con = NULL;
 
-  if (constexpr_enabled) {
+  if (constexpr_enabled && !evaluation_would_instantiate(expr)) {
     a_diag_list    diag_list;
     result_con = local_constant();
     clear_diag_list(&diag_list);
@@ -12743,7 +12784,8 @@ prvalue result of the field selection.
     /* Not a dependent type. */
     obj_expr_type = skip_typerefs(obj_expr_type);
     check_assertion(is_immediate_class_type(obj_expr_type));
-    if (!obj_expr_type->incomplete && is_literal_type(obj_expr_type)) {
+    if (!obj_expr_type->incomplete && is_literal_type(obj_expr_type) &&
+        !evaluation_would_instantiate(expr)) {
       /* Interpret the member selection operation. */
       a_diag_list  diag_list;
       clear_diag_list(&diag_list);

@@ -4280,6 +4280,99 @@ The current token is an identifier.  Return TRUE if it is a concept name.
 }  /* curr_id_is_concept_name */
 
 
+static a_boolean curr_id_is_template_name(void)
+/*
+The current token is an identifier that is not qualified.  Return TRUE if it
+is the name of a template.
+*/
+{
+  a_symbol_ptr  sym = locator_for_curr_id.specific_symbol;
+  a_boolean     result = FALSE;
+
+  if (sym == NULL) {
+    sym = normal_id_lookup(&locator_for_curr_id, IDL_TENTATIVE_TYPE_LOOKUP);
+  }  /* if */
+  if (sym != NULL) {
+    sym = fundamental_symbol_of(sym);
+    result = is_class_template_or_injected_template_symbol(sym) ||
+             symbol_is(sym, sk_variable_template) ||
+             symbol_is(sym, sk_function_template) ||
+             symbol_is(sym, sk_concept_template);
+  }  /* if */
+  return result;
+}  /* curr_id_is_template_name */
+
+
+static a_boolean token_can_end_operand(a_token_kind  token)
+/*
+Return TRUE if token can be the last one of an operand, so that a "[" after it
+is a subscript and not the start of a lambda.  (A template-id has been
+coalesced into an identifier; so a ">" is an operator or it ends the type of a
+new-style cast, which a "(" follows.)
+*/
+{
+  return token == tok_identifier || token == tok_rparen ||
+         token == tok_rbracket || token == tok_rbrace ||
+         token == tok_rsplice || token == tok_this || token == tok_ellipsis ||
+         (token >= tok_first_literal_token_kind &&
+          token <= tok_last_literal_token_kind);
+}  /* token_can_end_operand */
+
+
+static a_boolean skip_generic_lambda_declarator(void)
+/*
+The current token is the "<" after the "[...]" of a lambda.  Skip the template
+parameter list, the parameters and what else precedes the "{" of the body,
+which is the current token on return.  Identifiers are not coalesced: the
+template parameters are not declared, so that the template arguments in
+"class G = X<F, int>" cannot be scanned.  Return TRUE if there is no "{".
+*/
+{
+  int           nesting = 0;       /* Of parentheses, brackets and braces. */
+  int           angle_nesting = 0;
+  a_boolean     in_template_params = TRUE;
+  a_boolean     lt_starts_list = TRUE;
+  a_token_kind  prev_token = tok_error;
+
+  for (;; prev_token = curr_token, (void)get_token()) {
+    if (curr_token == tok_end_of_source || curr_token == tok_semicolon) {
+      if (nesting == 0 || curr_token == tok_end_of_source) return TRUE;
+    }  /* if */
+    if (nesting == 0 && !in_template_params && curr_token == tok_lbrace) {
+      return FALSE;
+    }  /* if */
+    if (curr_token == tok_lparen || curr_token == tok_lbracket ||
+        curr_token == tok_lbrace) {
+      nesting++;
+    } else if (curr_token == tok_rparen || curr_token == tok_rbracket ||
+               curr_token == tok_rbrace) {
+      if (nesting == 0) return TRUE;
+      nesting--;
+    } else if (nesting == 0 && in_template_params) {
+      if (curr_token == tok_shift_right && right_shift_can_be_angle_brackets) {
+        replace_right_shift_by_two_closing_angle_brackets();
+      }  /* if */
+      if (curr_token == tok_lt && lt_starts_list) {
+        angle_nesting++;
+      } else if (curr_token == tok_gt) {
+        angle_nesting--;
+        in_template_params = angle_nesting != 0;
+      }  /* if */
+    }  /* if */
+    /* See whether a "<" that follows starts a list or is an operator. */
+    lt_starts_list = curr_token == tok_template ||
+                     curr_token == tok_dynamic_cast ||
+                     curr_token == tok_static_cast ||
+                     curr_token == tok_reinterpret_cast ||
+                     curr_token == tok_const_cast ||
+                     (curr_token == tok_identifier &&
+                      (prev_token == tok_colon_colon ||
+                       prev_token == tok_template ||
+                       curr_id_is_template_name()));
+  }  /* for */
+}  /* skip_generic_lambda_declarator */
+
+
 void cache_token_stream_full(a_token_cache_ptr  cache,
                              a_token_set_array  stop_tokens,
                              a_cts_flag_set	options)
@@ -4308,6 +4401,8 @@ a template argument list or is just a less-than sign.
   a_boolean			save_caching_tokens = caching_tokens;
   a_boolean			prev_token_precedes_angle_bracket_list = FALSE;
   a_boolean			prev_token_was_template = FALSE;
+  a_boolean			is_lambda_introducer;
+  a_token_kind			prev_token = tok_error;
   a_boolean			add_tokens_to_cache;
   a_boolean			coalesce_ids;
   a_boolean			is_expr;
@@ -4337,6 +4432,7 @@ a template argument list or is just a less-than sign.
      '{' is encountered, ignore the stop token array until the corresponding
      ')', ']', or '}' is reached. */
   while (stop_tokens[(int)curr_token] == 0) {
+    is_lambda_introducer = FALSE;
     if (coalesce_ids &&
         (((stop_tokens[(int)tok_gt] > 0 || prev_token_was_template) &&
           (curr_token == tok_dynamic_cast || curr_token == tok_static_cast ||
@@ -4360,6 +4456,8 @@ a template argument list or is just a less-than sign.
                  curr_token == tok_lbrace || curr_token == tok_lsplice ||
           (curr_token == tok_lt && prev_token_precedes_angle_bracket_list)) {
         a_boolean	err;
+        is_lambda_introducer = coalesce_ids && curr_token == tok_lbracket &&
+                               !token_can_end_operand(prev_token);
         err = cache_token_stream_until_matching_token(cache, options);
         if (err) break;
       }  /* if */
@@ -4370,7 +4468,13 @@ a template argument list or is just a less-than sign.
     if (curr_token == tok_end_of_source) break;
     /* Add the current token to the cache and advance to its successor. */
     if (add_tokens_to_cache) cache_curr_token(cache);
+    prev_token = curr_token;
     get_token_and_coalesce_if_needed(coalesce_ids, is_expr);
+    if (is_lambda_introducer && curr_token == tok_lt) {
+      /* The template parameter list of a lambda may contain stop tokens
+         (e.g., commas).  The body is skipped above. */
+      if (skip_generic_lambda_declarator()) break;
+    }  /* if */
   }  /* while */
   /* Leave error_position associated with what is now curr_token. */
   set_err_pos_to_curr_token();

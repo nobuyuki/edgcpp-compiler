@@ -2881,7 +2881,9 @@ from_auto is TRUE if the type was originally specified using an auto type.
         /* Always okay. */
       } else if (cpp20_mode) {
         complete_type_is_needed(type);
-        if (!is_structural_type(type)) {
+        /* The type can be incomplete here when it was deduced, e.g., an
+           undefined partial specialization in overload resolution. */
+        if (type->incomplete || !is_structural_type(type)) {
           err_code = ec_template_parameter_has_nonstructural_class_type;
         }  /* if */
       } else {
@@ -3823,6 +3825,7 @@ CFT_ENTIRE_TYPE flag is FALSE.
   a_boolean				is_conversion_operator;
   a_boolean				entire_type;
   a_boolean				is_templ_templ_param_check;
+  a_boolean				reference_mismatch = FALSE;
 
   templ_sym1 = fundamental_symbol_of(templ_sym1);
   templ_sym2 = fundamental_symbol_of(templ_sym2);
@@ -3868,6 +3871,7 @@ CFT_ENTIRE_TYPE flag is FALSE.
     /* For normal functions, the processing is done for each parameter, but
        not for the return type. */
     a_param_type_ptr  reversed_ptp1 = NULL, reversed_ptp2 = NULL;
+    a_boolean         no_invented_param;
     ptp1 = rtsp1->param_type_list;
     ptp2 = rtsp2->param_type_list;
     if (!entire_type) {
@@ -3879,6 +3883,8 @@ CFT_ENTIRE_TYPE flag is FALSE.
                                                   tssp2, &ptp1, &ptp2,
                                                   cft_flags);
     }  /* if */
+    no_invented_param = ptp1 == rtsp1->param_type_list &&
+                        ptp2 == rtsp2->param_type_list;
     if ((cft_flags & CFT_REVERSE_PARAMS_1) != 0) {
       /* templ_sym1 is a C++20 comparison that is considered with reversed
          parameters for overload resolution purposes, and thus partial
@@ -3909,6 +3915,11 @@ CFT_ENTIRE_TYPE flag is FALSE.
                                     entire_type,
                                     is_templ_templ_param_check,
                                     &match1, &match2, param_count);
+      if (no_invented_param &&
+          is_any_reference_type(ptp1->type) !=
+                                          is_any_reference_type(ptp2->type)) {
+        reference_mismatch = TRUE;
+      }  /* if */
       if (!match1 && !match2) {
         /* Stop when a mismatch is found. */
         break;
@@ -3994,6 +4005,12 @@ CFT_ENTIRE_TYPE flag is FALSE.
         result = 0;
       }  /* if */
     }  /* if */
+  } else if (result == 0 && reference_mismatch && !microsoft_mode) {
+    /* Deduction ignores references, but templates whose function parameters
+       are not of equivalent types are ambiguous whatever their constraints
+       (N4950 [temp.func.order]/6), e.g., one with a parameter T and one with
+       T&&.  (A user-declared deduction guide is then preferred to that of a
+       constructor of a constrained class template.) */
   } else if (result == 0 && ((match1 && match2) || microsoft_mode)) {
     /* If neither function template is more specialized than the other and
        deduction succeeded both ways, select the more constrained template
@@ -17502,6 +17519,13 @@ done:
 }  /* look_up_member_in_substituted_parent */
 
 
+a_type_ptr type_of_rescanned_cast = NULL;
+			/* The type of the functional-notation cast whose
+			   type is being substituted (see
+			   make_cast_rescan_operands).  If it is "typename
+			   T::X", X can turn out to be a class template whose
+			   arguments are to be deduced. */
+
 a_symbol_ptr copy_parent_type_with_substitution(
 			a_symbol_ptr			sym,
 			a_type_ptr			parent_type,
@@ -17597,7 +17621,12 @@ known to be a type.
            was just a class.  Get the corresponding instance using the template
            argument list from the original parent class. */
         if (!is_any_template_instance_class_symbol(sym) &&
-            !is_template_alias_instance_symbol(sym)) {
+            !is_template_alias_instance_symbol(sym) &&
+            class_template_arg_deduction_enabled && is_type_symbol(sym) &&
+            type_symbol_type(sym) == type_of_rescanned_cast) {
+          /* The caller makes a placeholder for a deduced class. */
+        } else if (!is_any_template_instance_class_symbol(sym) &&
+                   !is_template_alias_instance_symbol(sym)) {
           /* The original symbol was not a template instance.  This is an
              error. */
           subst_fail(*copy_error);
@@ -17948,6 +17977,7 @@ parameters.
     a_boolean				any_more;
     a_param_type_ptr			first_element = NULL;
     a_boolean				err = FALSE;
+    a_boolean				preserve_pack = FALSE;
 
     if ((options & CTWS_ADJUST_COORDINATES) != 0) {
       any_more = TRUE;
@@ -17963,6 +17993,13 @@ parameters.
     /* Check if an error occurred (such as mismatched parameter pack
        lengths). */
     if (err) subst_fail(*copy_error);
+    if (!any_more && !err && ctws_state->unexpanded_pack &&
+        (options & CTWS_MAY_BE_RESCANNED) != 0 &&
+        (options & CTWS_PRESERVE_DEDUCED_PACKS) == 0) {
+      /* Preserve any unexpanded packs; just substitute in the pattern. */
+      preserve_pack = TRUE;
+      any_more = TRUE;
+    }  /* if */
     /* Loop through the pack elements. */
     while (any_more) {
       a_type_ptr ptype = param_type_restoring_orig_templ_array(ptp);
@@ -18005,6 +18042,7 @@ parameters.
           is_pack = FALSE;
         }  /* if */
       }  /* if */
+      if (preserve_pack) is_pack = TRUE;
       declared_type = tp;
       if (tp != ptype) {
         /* The type is not the one originally pointed to.  Adjust
@@ -18113,7 +18151,7 @@ parameters.
       }  /* if */
       if (first_element == NULL) first_element = new_ptp;
       prev_ptp = new_ptp;
-      if ((options & CTWS_ADJUST_COORDINATES) != 0) {
+      if ((options & CTWS_ADJUST_COORDINATES) != 0 || preserve_pack) {
         any_more = FALSE;
       } else { 
         (void)end_potential_pack_expansion_context(
@@ -18471,7 +18509,11 @@ a pointer over a reference type or creating an array of references.
           goto done;
         }  /* if */
         if (sym != NULL) sym = fundamental_symbol_of(sym);
-        if (sym == NULL || !is_type_symbol(sym)) {
+        if (sym != NULL && !*copy_error && is_class_template_symbol(sym) &&
+            class_template_arg_deduction_enabled &&
+            type == type_of_rescanned_cast) {
+          type = make_class_template_placeholder(sym, source_pos);
+        } else if (sym == NULL || !is_type_symbol(sym)) {
           /* The type was specified as something like A<T>::B, but the
              substituted "A<T>" does not contain a B, or the B found is not
              a type. */
@@ -19121,7 +19163,11 @@ done_with_routine:
       case tk_struct:
       case tk_union:
         cssp = symbol_supplement_for_class(type);
-        if (!type->variant.class_struct_union.is_nonreal_class &&
+        if (type == ctws_state->old_this_class) {
+          /* In deduction guide substitution, the class itself is replaced
+             with the version provided by the caller. */
+          new_type = ctws_state->new_this_class;
+        } else if (!type->variant.class_struct_union.is_nonreal_class &&
             /*lint -e(506)*/!is_cli_open_constructed_instance(type)) {
           /* Reuse the current type. */
           new_type = type;
@@ -21021,6 +21067,30 @@ adjustment).
 }  /* incompatible_substituted_and_rescanned_types_after_fixup */
 
 
+static a_boolean return_types_are_closures_of_same_lambda(a_type_ptr  type1,
+                                                         a_type_ptr  type2)
+/*
+type1 and type2 are the types of two substitutions of the same function
+template.  Return TRUE if their return types are closure types of the same
+lambda expression: each substitution of a type whose expression evaluates a
+default template argument makes a new one.
+*/
+{
+  a_boolean  result = FALSE;
+
+  type1 = skip_typerefs(type1);
+  type2 = skip_typerefs(type2);
+  if (is_function_type(type1) && is_function_type(type2)) {
+    type1 = skip_typerefs(type1->variant.routine.return_type);
+    type2 = skip_typerefs(type2->variant.routine.return_type);
+    result = is_lambda_closure_type(type1) && is_lambda_closure_type(type2) &&
+             cmp_source_positions(type1->source_corresp.decl_position,
+                                  type2->source_corresp.decl_position) == 0;
+  }  /* if */
+  return result;
+}  /* return_types_are_closures_of_same_lambda */
+
+
 static void verify_routine_type_matches_template(
 					a_symbol_ptr		templ_sym,
 					a_routine_ptr		rout,
@@ -21047,8 +21117,9 @@ type that is created.  */
                                   (a_template_param_ptr)NULL,
                                   ctws_options);
   if (substituted_type == NULL ||
-      incompatible_substituted_and_rescanned_types_after_fixup(
-                                                    substituted_type, type)) {
+      (incompatible_substituted_and_rescanned_types_after_fixup(
+                                                    substituted_type, type) &&
+       !return_types_are_closures_of_same_lambda(substituted_type, type))) {
     if (!is_or_contains_error_type(type) &&
         !is_or_contains_error_type(templ_rout->type)) {
       if (substituted_type == NULL) {
@@ -21355,6 +21426,9 @@ to an entry used to record detailed source position information.
     }  /* if */
     if (is_deduction_guide) {
       a_type_ptr	new_type_ptr;
+reparse_guide:
+      a_token_sequence_number  guide_tsn = curr_token_sequence_number;
+      a_decl_parse_callback    *guide_actions = state->end_of_parse_actions;
       (void)get_token();
       function_declarator(state, di_flags, &new_type_ptr, func_info,
                           (a_symbol_locator*)NULL, parent_class,
@@ -21369,6 +21443,13 @@ to an entry used to record detailed source position information.
       /* The locator will be updated later on in
          deduction_guide_template_declaration. */
       clear_locator(locator, &null_source_position);
+      if (is_initial_decl && state->variant.auto_params != NULL &&
+          !state->is_abbr_func_template) {
+        /* As for other function templates (see below). */
+        prepare_to_reparse_func_template_declarator_with_auto_params(
+                                guide_tsn, guide_actions, func_info, locator);
+        goto reparse_guide;
+      }  /* if */
       if (new_type_ptr->kind == (a_type_kind)tk_routine) {
         new_type_ptr->variant.routine.return_type = state->specifiers_type;
       } else {
@@ -33039,8 +33120,11 @@ records additional position information.
 
   check_assertion(curr_token == tok_lparen &&
                   dps->has_deducible_class_templ_args);
-  (void)get_token();
   clear_func_info(&func_info);
+reparse_guide:
+  a_token_sequence_number  guide_tsn = curr_token_sequence_number;
+  a_decl_parse_callback    *guide_actions = dps->end_of_parse_actions;
+  (void)get_token();
   function_declarator(dps, di_flags, &new_type_ptr, &func_info,
                       (a_symbol_locator*)NULL, parent_class,
                       /*is_nonstatic_member=*/FALSE,
@@ -33051,6 +33135,13 @@ records additional position information.
                       /*disallow_default_args=*/TRUE,
                       /*disallow_exception_spec=*/FALSE,
                       decl_pos_block);
+  if (dps->variant.auto_params != NULL && !dps->is_abbr_func_template) {
+    /* As for other function templates. */
+    clear_locator(&locator, &null_source_position);
+    prepare_to_reparse_func_template_declarator_with_auto_params(
+                              guide_tsn, guide_actions, &func_info, &locator);
+    goto reparse_guide;
+  }  /* if */
   if (new_type_ptr->kind == (a_type_kind)tk_routine) {
     new_type_ptr->variant.routine.return_type = dps->specifiers_type;
   } else {
@@ -45253,11 +45344,16 @@ substitution may not be completed.
 
   if (levels != 0) {
     init_ctws_state(&ctws_state);
-    for (size_t i = levels; i > 0 && !*copy_error; --i) {
-      a_subst_pairs_descr const  *spd = &subst_pairs[i - 1];
+    /* The last pair is for the parameters of the template itself, which are
+       replaced by new parameters.  The others give enclosing classes their
+       arguments: no coordinates are adjusted, and packs are expanded. */
+    for (size_t i = 0; i < levels && !*copy_error; ++i) {
+      a_subst_pairs_descr const  *spd = &subst_pairs[i];
+      a_ctws_options_set         level_options = options;
+      if (i + 1 < levels) level_options &= ~CTWS_ADJUST_COORDINATES;
       substitute_template_param_list(template_sym, list_to_subst,
                                      spd->params, spd->args,
-                                     options, copy_error, &ctws_state);
+                                     level_options, copy_error, &ctws_state);
       if (*copy_error) break;
     }  /* for */
   }  /* if */
@@ -45367,6 +45463,59 @@ of the operands is NULL, return the other operand.
 }  /* make_constraint_conjunction */
 
 
+static a_type_ptr type_with_enclosing_args(
+                                    a_type_ptr                 type,
+                                    a_subst_pairs_array const  &enclosing,
+                                    a_type_ptr                 proto_type,
+                                    a_source_position          *pos,
+                                    a_boolean                  *copy_error)
+/*
+Return function type type with the arguments of enclosing classes, given by
+enclosing, substituted in it.  Set *copy_error to TRUE if a substitution error
+occurs.  proto_type, the prototype instantiation of the nested class, is left
+as it is.
+*/
+{
+  for (size_t i = 0; i < enclosing.length() && !*copy_error; ++i) {
+    a_ctws_state  ctws_state;
+    init_ctws_state(&ctws_state);
+    ctws_state.old_this_class = ctws_state.new_this_class = proto_type;
+    type = copy_type_with_substitution(type, enclosing[i].args,
+                                       enclosing[i].params, pos,
+                                       CTWS_MAY_BE_RESCANNED,
+                                       copy_error, &ctws_state);
+  }  /* for */
+  if (enclosing.length() != 0 && !*copy_error) {
+    /* The copies do not tell which types are for deduction. */
+    set_parameter_list_template_param_flags(type);
+  }  /* if */
+  return type;
+}  /* type_with_enclosing_args */
+
+
+static an_expr_node_ptr constraint_with_enclosing_args(
+                                    an_expr_node_ptr           constraint,
+                                    a_subst_pairs_array const  &enclosing,
+                                    a_type_ptr                 proto_type,
+                                    a_boolean                  *copy_error)
+/*
+Like type_with_enclosing_args, for a constraint.
+*/
+{
+  for (size_t i = 0; i < enclosing.length() && !*copy_error; ++i) {
+    a_ctws_state  ctws_state;
+    init_ctws_state(&ctws_state);
+    ctws_state.old_this_class = ctws_state.new_this_class = proto_type;
+    constraint = copy_expr_with_substitutions(constraint, enclosing[i].args,
+                                              enclosing[i].params,
+                                              (CTWS_MAY_BE_RESCANNED |
+                                               CTWS_NON_CONSTANT_EXPR),
+                                              copy_error, &ctws_state);
+  }  /* for */
+  return constraint;
+}  /* constraint_with_enclosing_args */
+
+
 static a_symbol_ptr make_template_implicit_deduction_guide(
 			a_symbol_ptr				ct_sym,
 			a_type_ptr				proto_type,
@@ -45418,8 +45567,15 @@ identical).
   a_source_position			template_requires_pos =
 							  null_source_position;
   a_template_decl_ptr			orig_template_decl = NULL;
+  a_subst_pairs_array			enclosing(1);
 
   ct_tssp = ct_sym->variant.template_info;
+  if (ct_sym != orig_ct_sym) {
+    /* For a nested class template, the arguments of the enclosing classes are
+       substituted first. */
+    check_assertion(orig_ct_sym->is_class_member);
+    get_all_class_subst_pairs(sym_parent_class(orig_ct_sym), &enclosing);
+  }  /* if */
   if (symbol_is(ctor_sym, sk_member_function)) {
     ctor_is_template = FALSE;
     ctor_tssp = NULL;
@@ -45500,6 +45656,15 @@ identical).
        in the new parameter list. */
     ctor_templ_args = create_prototype_arg_list(ct_sym, ctor_templ_params,
                                                 /*add_pack_descr=*/TRUE);
+    for (size_t i = 0; i < enclosing.length(); ++i) {
+      a_ctws_state  encl_state;
+      init_ctws_state(&encl_state);
+      substitute_template_param_list(ctor_sym, ctor_templ_params,
+                                     enclosing[i].params, enclosing[i].args,
+                                     CTWS_MAY_BE_RESCANNED,
+                                     &copy_error, &encl_state);
+      if (copy_error) goto done;
+    }  /* for */
     ctws_state.new_templ_params = templ_param_list;
     /* Repeat the substitution, this time replacing any template parameters
        of the constructor template. */
@@ -45531,8 +45696,13 @@ identical).
   ctws_state.old_this_class = proto_type;
   ctws_state.new_this_class = return_type;
   if (class_template_rcp != NULL && class_template_rcp->constraint != NULL) {
-    class_template_constraint = copy_expr_with_substitutions(
+    class_template_constraint = constraint_with_enclosing_args(
                                                 class_template_rcp->constraint,
+                                                enclosing, proto_type,
+                                                &copy_error);
+    if (copy_error) goto done;
+    class_template_constraint = copy_expr_with_substitutions(
+                                                class_template_constraint,
                                                 class_templ_args,
                                                 orig_class_templ_params,
                                                 (CTWS_ADJUST_COORDINATES |
@@ -45543,8 +45713,13 @@ identical).
     template_requires_pos = class_template_rcp->requires_pos;
   }  /* if */
   if (ctor_template_rcp != NULL && ctor_template_rcp->constraint != NULL) {
-    ctor_template_constraint = copy_expr_with_substitutions(
+    ctor_template_constraint = constraint_with_enclosing_args(
                                                  ctor_template_rcp->constraint,
+                                                 enclosing, proto_type,
+                                                &copy_error);
+    if (copy_error) goto done;
+    ctor_template_constraint = copy_expr_with_substitutions(
+                                                 ctor_template_constraint,
                                                  class_templ_args,
                                                  orig_class_templ_params,
                                                  (CTWS_ADJUST_COORDINATES |
@@ -45556,8 +45731,11 @@ identical).
       template_requires_pos = ctor_template_rcp->requires_pos;
     }  /* if */
   }  /* if */
+  rout_type = type_with_enclosing_args(ctor_rout->type, enclosing,
+                                       proto_type, &ct_sym->decl_position, &copy_error);
+  if (copy_error) goto done;
   rout_type = copy_type_with_substitution(
-                                  ctor_rout->type,
+                                  rout_type,
                                   class_templ_args,
                                   orig_class_templ_params,
                                   &ct_sym->decl_position,
@@ -45568,8 +45746,12 @@ identical).
   if (copy_error) goto done;
   ctor_rcp = ctor_rout->trailing_requires_clause;
   if (ctor_rcp != NULL && ctor_rcp->constraint != NULL) {
+    trailing_constraint = constraint_with_enclosing_args(
+                                            ctor_rcp->constraint, enclosing,
+                                            proto_type, &copy_error);
+    if (copy_error) goto done;
     trailing_constraint = copy_expr_with_substitutions(
-                                            ctor_rcp->constraint,
+                                            trailing_constraint,
                                             class_templ_args,
                                             orig_class_templ_params,
                                             (CTWS_ADJUST_COORDINATES |

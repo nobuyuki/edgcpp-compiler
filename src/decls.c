@@ -7235,6 +7235,9 @@ variable.  Also set the is_immutable flag if appropriate.
            but don't have the form of a "constant expression". */
       } else if (is_any_reference_type(vp->type) &&
                  !vp->is_constexpr &&
+                 !(scope_stack_top().in_prototype_instantiation &&
+                   (is_const_qualified_type(type_pointed_to(vp->type)) ||
+                    is_template_dependent_type(type_pointed_to(vp->type)))) &&
                  constant_value_at_address(con_val, ref_val) == NULL) {
         /* A reference that is not constexpr is constant-valued only if the
            constant reference address points at a constant. */

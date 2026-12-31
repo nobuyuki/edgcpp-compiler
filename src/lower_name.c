@@ -6979,6 +6979,85 @@ Add mangling for the concept-id expression to the current mangled name.
 }  /* mangled_encoding_for_concept_id */
 
 
+#if IA64_ABI
+static void mangled_encoding_for_requires(an_expr_node_ptr         expr,
+                                          a_mangling_control_block *mctl)
+/*
+Add the mangling for the requires-expression expr:
+
+	rq <requirement>+ E
+	rQ <parameter types> _ <requirement>+ E
+
+where <requirement> is one of
+
+	X <expression> [N] [R <type-constraint>]
+	T <type>
+	Q <constraint-expression>
+*/
+{
+  an_expr_node_ptr  req = expr->variant.requires_expr.requirements;
+  a_param_type_ptr  param = expr->variant.requires_expr.parameters;
+
+  check_assertion(expr->kind == (an_expr_node_kind)enk_requires);
+  if (param == NULL) {
+    add_str_to_mangled_name("rq", mctl);
+  } else {
+    add_str_to_mangled_name("rQ", mctl);
+    for (; param != NULL; param = param->next) {
+      mangled_encoding_for_type_with_pack_expansion(param->type,
+                              (a_boolean)(param->pack_expansion_descr != NULL),
+                              mctl);
+    }  /* for */
+    add_to_mangled_name('_', mctl);
+  }  /* if */
+  for (; req != NULL; req = req->next) {
+    switch (req->kind) {
+      case enk_type_operand:
+        add_to_mangled_name('T', mctl);
+        mangled_encoding_for_type(req->variant.type_operand.type, mctl);
+        break;
+      case enk_compound_req:
+        { an_expr_node_ptr  node =
+                                req->variant.compound_req.expr_and_constraint,
+                            constraint = node->next;
+          add_to_mangled_name('X', mctl);
+          mangled_encoding_for_expression(node, /*in_dependent_expr=*/TRUE,
+                                          mctl);
+          if (req->variant.compound_req.is_noexcept) {
+            add_to_mangled_name('N', mctl);
+          }  /* if */
+          if (constraint != NULL) {
+            /* As for concept-ids, GCC leaves out the namespace. */
+            add_to_mangled_name('R', mctl);
+            mangled_name_with_length(
+                          constraint->variant.concept_id.concept_template
+                                                     ->source_corresp.name,
+                          mctl);
+            if (constraint->variant.concept_id.args != NULL) {
+              mangled_template_arguments(constraint->variant.concept_id.args,
+                                         /*partial_spec=*/FALSE,
+                                         /*old_form=*/FALSE,
+                                         (a_name_reference_ptr)NULL, mctl);
+            }  /* if */
+          }  /* if */
+        }
+        break;
+      case enk_nested_req:
+        add_to_mangled_name('Q', mctl);
+        mangled_encoding_for_expression(req->variant.nested_req.constraint,
+                                        /*in_dependent_expr=*/TRUE, mctl);
+        break;
+      default:
+        add_to_mangled_name('X', mctl);
+        mangled_encoding_for_expression(req, /*in_dependent_expr=*/TRUE, mctl);
+        break;
+    }  /* switch */
+  }  /* for */
+  add_to_mangled_name('E', mctl);
+}  /* mangled_encoding_for_requires */
+#endif /* IA64_ABI */
+
+
 static void mangled_encoding_for_lambda(an_expr_node_ptr         expr,
                                         a_mangling_control_block *mctl)
 /*
@@ -7569,6 +7648,9 @@ is TRUE.
       mangled_encoding_for_lambda(expr, mctl);
       break;
     case enk_requires:
+#if IA64_ABI
+      mangled_encoding_for_requires(expr, mctl);
+#else /* !IA64_ABI */
       /* Mangling for requires expressions is not needed for ABI purposes
          but may be requested in some C++-generating configurations when
          MANGLE_ALL_NAMES is TRUE.  Issue a discretionary error and add
@@ -7578,6 +7660,7 @@ is TRUE.
       (void)set_severity_for_error_number((int)ec_mangling_for_requires,
                                           es_once, /*make_default=*/FALSE);
       add_to_mangled_name('?', mctl);
+#endif /* IA64_ABI */
       break;
     case enk_pack_index:
       /* The IA-64 ABI does not specify how to mangle a pack index expression

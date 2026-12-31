@@ -43658,6 +43658,66 @@ called to record the end of the header of the indicated lambda.
 }  /* record_end_of_lambda_header */
 
 
+static a_boolean is_typename_expression_next(void)
+/*
+The current token is the "typename" at the beginning of a requirement.  Return
+TRUE if it is not a type-requirement ("typename <type-name> ;") but an
+expression such as "typename T::X{1}".
+*/
+{
+  a_token_cache  cache;
+  a_boolean      result;
+
+  cache_curr_token(&cache);
+  (void)get_token_to_be_cached();
+  for (;;) {
+    while (curr_token == tok_colon_colon || curr_token == tok_template) {
+      cache_curr_token(&cache);
+      (void)get_token_to_be_cached();
+    }  /* while */
+    if (curr_token != tok_identifier) break;
+    cache_curr_token(&cache);
+    (void)get_token_to_be_cached();
+    if (curr_token == tok_lt) {
+      /* Skip the template arguments. */
+      long  angles = 0, others = 0;
+      do {
+        switch (curr_token) {
+          case tok_lparen:
+          case tok_lbracket:
+          case tok_lbrace:
+            others++;
+            break;
+          case tok_rparen:
+          case tok_rbracket:
+          case tok_rbrace:
+            others--;
+            break;
+          case tok_lt:
+            if (others == 0) angles++;
+            break;
+          case tok_gt:
+            if (others == 0) angles--;
+            break;
+          case tok_shift_right:
+            if (others == 0) angles -= 2;
+            break;
+          default:
+            break;
+        }  /* switch */
+        if (curr_token == tok_end_of_source || others < 0) break;
+        cache_curr_token(&cache);
+        (void)get_token_to_be_cached();
+      } while (angles > 0);
+    }  /* if */
+    if (curr_token != tok_colon_colon) break;
+  }  /* for */
+  result = curr_token == tok_lparen || curr_token == tok_lbrace;
+  rescan_cached_tokens(&cache);
+  return result;
+}  /* is_typename_expression_next */
+
+
 static an_expr_node_ptr scan_type_requirement(void)
 /*
 Scan a requirement of the form
@@ -43836,6 +43896,53 @@ where <expr> is unevaluated, and return a pointer to the node representing
 }  /* scan_simple_requirement */
 
 
+static a_boolean names_entity_of_prototype(a_symbol_header_ptr  hdr)
+/*
+The current context is the prototype instantiation of a template (such as the
+call operator of a generic lambda) in the real instantiation of another one.
+Return TRUE if hdr is the name of a parameter of the former or of something
+declared in it; also if there is no such real instantiation.
+*/
+{
+  a_boolean      result = TRUE;
+  a_scope_depth  depth = depth_innermost_instantiation_scope,
+                 limit = NO_SCOPE_DEPTH;
+
+  if (depth_template_declaration_scope != NO_SCOPE_DEPTH) return TRUE;
+  for (; depth != NO_SCOPE_DEPTH; depth = scope_stack[depth].previous_scope) {
+    a_scope_stack_entry_ptr  ssep = &scope_stack[depth];
+    if (is_file_or_namespace_scope(ssep)) break;
+    if (!scope_is(ssep, sck_template_instantiation) ||
+        ssep->template_arg_list == NULL) {
+      continue;
+    }  /* if */
+    if (!ssep->in_prototype_instantiation && !ssep->in_nonreal_instantiation) {
+      result = limit == NO_SCOPE_DEPTH;
+      break;
+    }  /* if */
+    limit = depth;
+    if (hdr != NULL) {
+      a_template_param_ptr  tpp = ssep->template_decl_info->parameters;
+      for (; tpp != NULL; tpp = tpp->next) {
+        if (tpp->param_symbol->header == hdr) return TRUE;
+      }  /* for */
+    }  /* if */
+  }  /* for */
+  if (!result && hdr != NULL) {
+    a_symbol_ptr  sym = hdr->symbol;
+    for (; sym != NULL && !result; sym = sym->next) {
+      for (depth = limit; depth <= depth_scope_stack; ++depth) {
+        if (sym->decl_scope == scope_stack[depth].number) {
+          result = TRUE;
+          break;
+        }  /* if */
+      }  /* for */
+    }  /* for */
+  }  /* if */
+  return result;
+}  /* names_entity_of_prototype */
+
+
 static void scan_requires_expr(an_operand_ptr  result)
 /*
 Scan a requires-expression of the form
@@ -43916,7 +44023,9 @@ Record the representation or the requires-expression in *result.
       for (;;) {
         switch (curr_token) {
           case tok_typename:
-            *p_last_req = scan_type_requirement();
+            *p_last_req = is_typename_expression_next()
+                                                ? scan_simple_requirement()
+                                                : scan_type_requirement();
             break;
           case tok_lbrace:
             *p_last_req = scan_compound_requirement();
@@ -43997,8 +44106,16 @@ done_with_requirements:
     /* This is a previously parsed requires-expression that we are encountering
        during an instantiation.  Rather than instantiating it (i.e., parsing it
        with template parameters mapped to real arguments), we substitute it. */
+    a_boolean  is_known = is_prototype_instantiation_context() &&
+                          rrd.packs_referenced == NULL &&
+                          !names_entity_of_prototype(
+                                                   (a_symbol_header_ptr)NULL);
     check_assertion(rrd.next_tsn != a_token_sequence_number());
     do {
+      if (is_known && curr_token == tok_identifier &&
+          names_entity_of_prototype(locator_for_curr_id.symbol_header)) {
+        is_known = FALSE;
+      }  /* if */
       (void)get_token();
     } while (curr_token_sequence_number <= rrd.next_tsn &&
              curr_token != tok_end_of_source);
@@ -44008,7 +44125,10 @@ done_with_requirements:
          produced them are not rescanned here. */
       rerecord_pack_references(rrd.packs_referenced);
     }  /* if */
-    if (is_prototype_instantiation_context() ||
+    /* (It is evaluated in the prototype of a generic lambda in an instance if
+       it does not depend on the lambda: the statement discarded by an "if
+       constexpr" may be ill-formed.) */
+    if ((is_prototype_instantiation_context() && !is_known) ||
         is_alias_in_template_decl_context() ||
         (scope_stack_top().in_nonreal_instantiation &&
          !scope_stack_top().is_rescan) ||
@@ -44065,6 +44185,7 @@ done_with_requirements:
       }  /* if */
       /* All template arguments are already known. */
       scope_stack_top().in_nonreal_instantiation = FALSE;
+      if (is_known) scope_stack_top().in_prototype_instantiation = FALSE;
       val = requires_expr_satisfied(rrd.requires_expr, subst_pairs);
       if (saved_pesep != NULL) {
         pack_expansion_stack = NULL;
@@ -60151,7 +60272,10 @@ function operand: The selector is then returned in *bound_function_selector.
     if (right_pesep != NULL && right_pesep->is_suppression) {
       pack_processing_suppressed = TRUE;
     }  /* if */
-    record_pack_expansion_ellipsis_position(&ellipsis_pos);
+    if (any_more) {
+      /* (Otherwise the pack is known to be empty, and there is no context.) */
+      record_pack_expansion_ellipsis_position(&ellipsis_pos);
+    }  /* if */
     if (!unary && !left_associative && right_pesep != NULL) {
       /* Prevent an error from being issued if this is not a pack, since we
          already saw a pack in the first operand. */

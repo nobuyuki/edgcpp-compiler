@@ -3162,7 +3162,8 @@ when the text is copied out of the current line buffer.
   an_orig_line_modif_ptr olmp;
 
   check_assertion(orig_line_modif_list != NULL &&
-                  curr_token == tok_string_literal &&
+                  (curr_token == tok_string_literal ||
+                   curr_token == tok_ud_literal) &&
                   raw_string_literals_enabled &&
                   within_curr_source_line(start_of_curr_token));
   for (olmp = orig_line_modif_list;
@@ -3170,6 +3171,8 @@ when the text is copied out of the current line buffer.
        olmp = olmp->next) {
     if (olmp->line_loc < copy_start) {
       /* This modification is not part of the token. */
+    } else if (curr_token == tok_ud_literal && !olmp->in_raw_string_literal) {
+      /* This modification is in the suffix. */
     } else {
       if (reverted_string != NULL) {
         /* Copy the portion of the token from the previous reversion up to
@@ -3254,7 +3257,8 @@ there was any white space preceding the token.
   sizeof_t len;
 
   if (orig_line_modif_list != NULL &&
-      curr_token == tok_string_literal && raw_string_literals_enabled &&
+      (curr_token == tok_string_literal || curr_token == tok_ud_literal) &&
+      raw_string_literals_enabled &&
       within_curr_source_line(start_of_curr_token) &&
       (scan_encoding_prefix(start_of_curr_token) & SCLK_RAW_STRING_LITERAL)) {
     len = revert_raw_string_adjustments(NULL);
@@ -3306,7 +3310,8 @@ The current token must have been scanned as a pp-token.
     *buffer++ = LE_INERT_MACRO;
   }  /* if */
   if (orig_line_modif_list != NULL &&
-      curr_token == tok_string_literal && raw_string_literals_enabled &&
+      (curr_token == tok_string_literal || curr_token == tok_ud_literal) &&
+      raw_string_literals_enabled &&
       within_curr_source_line(start_of_curr_token) &&
       (scan_encoding_prefix(start_of_curr_token) & SCLK_RAW_STRING_LITERAL)) {
     (void)revert_raw_string_adjustments((char *)buffer);

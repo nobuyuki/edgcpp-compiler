@@ -5153,6 +5153,28 @@ static a_boolean declared_before_call(a_symbol_ptr sym)
            sym->decl_position.column < position_of_resolved_call.column));
 }
 
+static a_boolean is_prototype_in_real_instantiation(void)
+/*
+Return TRUE if the current context is the prototype instantiation of a template
+(the call operator of a generic lambda) in the real instantiation of another
+one.
+*/
+{
+  a_scope_depth  depth = depth_innermost_instantiation_scope;
+
+  for (; depth != NO_SCOPE_DEPTH; depth = scope_stack[depth].previous_scope) {
+    a_scope_stack_entry_ptr  ssep = &scope_stack[depth];
+    if (is_file_or_namespace_scope(ssep)) break;
+    if (scope_is(ssep, sck_template_instantiation) &&
+        ssep->template_arg_list != NULL &&
+        !ssep->in_prototype_instantiation && !ssep->in_nonreal_instantiation) {
+      return TRUE;
+    }  /* if */
+  }  /* for */
+  return FALSE;
+}  /* is_prototype_in_real_instantiation */
+
+
 static a_boolean candidate_function_is_visible(
                             a_symbol_ptr         function_symbol,
                             a_boolean            is_template_id,
@@ -5233,6 +5255,8 @@ point of call, FALSE otherwise.
       (!from_arg_dep_lookup ||
        (defer_function_prototype_instantiations &&
         is_prototype_instantiation_context() &&
+        (!is_prototype_in_real_instantiation() ||
+         in_generic_lambda_in_class_template_friend()) &&
         !(is_namespace_projection &&
           in_generic_lambda_in_class_template_friend()))) &&
       !function_symbol->is_class_member &&

@@ -4635,6 +4635,39 @@ an error type).
 }  /* mark_whole_subobject_uninitialized */
 
 
+static a_boolean has_user_provided_default_init(a_type_ptr  tp)
+/*
+Return TRUE if value-initialization of an object of type tp calls a
+user-provided default constructor for the object or, if tp is an aggregate or
+array, for one of its subobjects.  Such a constructor may leave members
+uninitialized.
+*/
+{
+  a_boolean  result = FALSE;
+
+  tp = skip_typerefs(tp);
+  if (type_is(tp, tk_array)) {
+    tp = skip_typerefs(underlying_array_element_type(tp));
+  }  /* if */
+  if (is_immediate_class_type(tp)) {
+    if (symbol_supplement_for_class(tp)
+                                     ->has_user_provided_default_constructor) {
+      result = TRUE;
+    } else if (is_aggregate_type(tp)) {
+      a_field_ptr       fp = next_alloc_field(fields_of(tp));
+      a_base_class_ptr  bcp = base_classes_of(tp);
+      for (; fp != NULL && !result; fp = next_alloc_field(fp->next)) {
+        result = has_user_provided_default_init(fp->type);
+      }  /* for */
+      for (; bcp != NULL && !result; bcp = bcp->next) {
+        result = bcp->direct && has_user_provided_default_init(bcp->type);
+      }  /* for */
+    }  /* if */
+  }  /* if */
+  return result;
+}  /* has_user_provided_default_init */
+
+
 static void init_subobject_to_zero(an_interpreter_state  *ips,
                                    a_byte                *subobj,
                                    a_type_ptr            tp,
@@ -6760,6 +6793,34 @@ by cap.  Access through "this" is reported as a missing constant value of
 }  /* unknown_object_access_error */
 
 
+static a_variable_ptr constant_variable_captured_by(a_field_ptr  field)
+/*
+If field is that of a closure class for the capture of a variable (not a
+reference) usable in constant expressions, return that variable; otherwise
+return NULL.
+*/
+{
+  a_variable_ptr  result = NULL;
+  a_lambda_ptr    lambda = get_lambda_for_closure_class(parent_class_of(field));
+
+  if (lambda != NULL) {
+    a_lambda_capture_ptr  lcp = lambda->capture_list;
+    while (lcp != NULL && lcp->closure_field != field) lcp = lcp->next;
+    if (lcp != NULL && !lcp->is_init_capture &&
+        !lcp->is_indirect_init_capture && !lcp->is_param_ref_capture) {
+      a_variable_ptr  vp = lcp->captured.variable;
+      if (vp != NULL && !vp->is_this_parameter &&
+          (vp->is_constexpr || vp->constant_valued) &&
+          !is_any_reference_type(vp->type) &&
+          !is_volatile_qualified_type(vp->type)) {
+        result = vp;
+      }  /* if */
+    }  /* if */
+  }  /* if */
+  return result;
+}  /* constant_variable_captured_by */
+
+
 static a_boolean unknown_object_is_mapped(an_interpreter_state  *ips,
                                           a_constant_ptr        con)
 /*
@@ -7704,7 +7765,10 @@ any subobject that is not initialized (the diagnostic is associated with pos).
   } else if (type_is(tp, tk_union)) {
     /* An empty union is always considered initialized.  Any other
        uninitialized union is an error. */
-    if (!tp->variant.class_struct_union.is_empty_class) {
+    if (cpp20_mode) {
+      /* No member is active; the copy has no active member either. */
+      *(a_field_ptr*)src_bytes = NULL;
+    } else if (!tp->variant.class_struct_union.is_empty_class) {
       do_constexpr_fail(result);
       info_with_pos(ec_object_not_initialized, pos, ips);
     }  /* if */
@@ -23911,6 +23975,38 @@ after the constructor body has been interpreted.
       check_assertion(n_class_bytes != 0);
       memzero(result_storage+sizeof(void*),
               size_t_arg(n_class_bytes-sizeof(void*)));
+      if (callee->compiler_generated ||
+          (callee->is_defaulted && !callee->defined_outside_of_parent)) {
+        /* Record that the subobjects have a value now.  (The flag is also
+           set for a user-provided constructor, but then the object is not
+           set to zero.)  For an aggregate, this may be an initialization
+           with "{}", which value-initializes each member instead. */
+        a_field_ptr  fp = next_alloc_field(fields_of(class_type));
+        a_boolean    is_aggr = is_aggregate_type(class_type);
+        for (; fp != NULL; fp = next_alloc_field(fp->next)) {
+          a_type_ptr    ftp = skip_typerefs(fp->type);
+          a_byte_count  offset;
+          if (is_aggr && has_user_provided_default_init(ftp)) continue;
+          get_mapped_byte_count(&persistent_map, fp, offset);
+          init_subobject_to_zero(ips, result_storage+offset, ftp,
+                                 complete_object);
+          mark_complete_class_object_if_needed(ftp, result_storage+offset);
+          if (type_is(class_type, tk_union)) {
+            *(a_field_ptr*)result_storage = fp;
+            break;
+          }  /* if */
+        }  /* for */
+        for (bcp = base_classes_of(class_type); bcp != NULL; bcp = bcp->next) {
+          if ((bcp->direct || bcp->is_virtual) &&
+              !(is_aggr && has_user_provided_default_init(bcp->type))) {
+            a_byte_count  offset;
+            get_mapped_byte_count(&persistent_map, bcp, offset);
+            init_subobject_to_zero(ips, result_storage+offset, bcp->type,
+                                   complete_object);
+            record_subobject_derivation(result_storage+offset, bcp);
+          }  /* if */
+        }  /* for */
+      }
     }  /* if */
     /* Set up the call frame. */
     push_new_call_frame(ips, callee, pos, cap);
@@ -32371,6 +32467,24 @@ the value representation of the integer value.
                 mark_complete_object_initialized(opnd1_value);
                 clear_address(&result_addr, opnd1_value);
                 result_addr.alloc_seq_number = ips->storage_stack.alloc_seq();
+              }  /* if */
+              if (gpp_mode && is_unknown_object_address(&result_addr) &&
+                  !(is_reference_type(field->type) &&
+                    (expr->is_lvalue || expr->is_xvalue))) {
+                /* The closure of the lambda being compiled.  GCC and Clang
+                   take a constant variable captured for the variable. */
+                a_variable_ptr  vp = constant_variable_captured_by(field);
+                if (vp != NULL) {
+                  an_expr_node_ptr  var_node =
+                        expr->is_lvalue || expr->is_xvalue ||
+                                              is_reference_type(field->type) ?
+                                   var_lvalue_expr(vp) : var_rvalue_expr(vp);
+                  if (!do_constexpr_expression(ips, var_node, result_storage,
+                                               complete_object)) {
+                    do_constexpr_fail(result);
+                  }  /* if */
+                  break;
+                }  /* if */
               }  /* if */
               if (is_runtime_data_address(&result_addr)) {
                 /* Attempt to compute a new offset for a run-time address

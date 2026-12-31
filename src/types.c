@@ -6575,9 +6575,22 @@ object or a prvalue that is a pointer (or C++/CLI handle) to an object.
         suppress_subtree_walk = TRUE;
         break;
       case enk_variable:
-        /* The variable is the complete object and its type is the
-           complete object type. */
-        complete_object_type = node_variable(node)->type;
+        { a_variable_ptr var = node_variable(node);
+          if (var->init_kind == (an_init_kind)initk_binding) {
+            /* A structured binding is a name for the object its expression
+               refers to.  If that is a member of reference type, the complete
+               object is not known. */
+            if (var->initializer.bound_expr != NULL) {
+              traverse_expr(var->initializer.bound_expr, tblock);
+              complete_object_type = tblock->complete_object_type;
+            }  /* if */
+            suppress_subtree_walk = TRUE;
+          } else {
+            /* The variable is the complete object and its type is the
+               complete object type. */
+            complete_object_type = var->type;
+          }  /* if */
+        }
         break;
       case enk_constant:
         /* The only constant lvalue is a string. */
