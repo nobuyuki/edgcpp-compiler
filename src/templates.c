@@ -2881,7 +2881,9 @@ from_auto is TRUE if the type was originally specified using an auto type.
         /* Always okay. */
       } else if (cpp20_mode) {
         complete_type_is_needed(type);
-        if (!is_structural_type(type)) {
+        /* The type can be incomplete here when it was deduced, e.g., an
+           undefined partial specialization in overload resolution. */
+        if (type->incomplete || !is_structural_type(type)) {
           err_code = ec_template_parameter_has_nonstructural_class_type;
         }  /* if */
       } else {
