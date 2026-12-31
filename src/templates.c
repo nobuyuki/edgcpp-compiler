@@ -21021,6 +21021,30 @@ adjustment).
 }  /* incompatible_substituted_and_rescanned_types_after_fixup */
 
 
+static a_boolean return_types_are_closures_of_same_lambda(a_type_ptr  type1,
+                                                         a_type_ptr  type2)
+/*
+type1 and type2 are the types of two substitutions of the same function
+template.  Return TRUE if their return types are closure types of the same
+lambda expression: each substitution of a type whose expression evaluates a
+default template argument makes a new one.
+*/
+{
+  a_boolean  result = FALSE;
+
+  type1 = skip_typerefs(type1);
+  type2 = skip_typerefs(type2);
+  if (is_function_type(type1) && is_function_type(type2)) {
+    type1 = skip_typerefs(type1->variant.routine.return_type);
+    type2 = skip_typerefs(type2->variant.routine.return_type);
+    result = is_lambda_closure_type(type1) && is_lambda_closure_type(type2) &&
+             cmp_source_positions(type1->source_corresp.decl_position,
+                                  type2->source_corresp.decl_position) == 0;
+  }  /* if */
+  return result;
+}  /* return_types_are_closures_of_same_lambda */
+
+
 static void verify_routine_type_matches_template(
 					a_symbol_ptr		templ_sym,
 					a_routine_ptr		rout,
@@ -21047,8 +21071,9 @@ type that is created.  */
                                   (a_template_param_ptr)NULL,
                                   ctws_options);
   if (substituted_type == NULL ||
-      incompatible_substituted_and_rescanned_types_after_fixup(
-                                                    substituted_type, type)) {
+      (incompatible_substituted_and_rescanned_types_after_fixup(
+                                                    substituted_type, type) &&
+       !return_types_are_closures_of_same_lambda(substituted_type, type))) {
     if (!is_or_contains_error_type(type) &&
         !is_or_contains_error_type(templ_rout->type)) {
       if (substituted_type == NULL) {
