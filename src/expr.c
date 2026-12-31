@@ -43430,6 +43430,66 @@ called to record the end of the header of the indicated lambda.
 }  /* record_end_of_lambda_header */
 
 
+static a_boolean is_typename_expression_next(void)
+/*
+The current token is the "typename" at the beginning of a requirement.  Return
+TRUE if it is not a type-requirement ("typename <type-name> ;") but an
+expression such as "typename T::X{1}".
+*/
+{
+  a_token_cache  cache;
+  a_boolean      result;
+
+  cache_curr_token(&cache);
+  (void)get_token_to_be_cached();
+  for (;;) {
+    while (curr_token == tok_colon_colon || curr_token == tok_template) {
+      cache_curr_token(&cache);
+      (void)get_token_to_be_cached();
+    }  /* while */
+    if (curr_token != tok_identifier) break;
+    cache_curr_token(&cache);
+    (void)get_token_to_be_cached();
+    if (curr_token == tok_lt) {
+      /* Skip the template arguments. */
+      long  angles = 0, others = 0;
+      do {
+        switch (curr_token) {
+          case tok_lparen:
+          case tok_lbracket:
+          case tok_lbrace:
+            others++;
+            break;
+          case tok_rparen:
+          case tok_rbracket:
+          case tok_rbrace:
+            others--;
+            break;
+          case tok_lt:
+            if (others == 0) angles++;
+            break;
+          case tok_gt:
+            if (others == 0) angles--;
+            break;
+          case tok_shift_right:
+            if (others == 0) angles -= 2;
+            break;
+          default:
+            break;
+        }  /* switch */
+        if (curr_token == tok_end_of_source || others < 0) break;
+        cache_curr_token(&cache);
+        (void)get_token_to_be_cached();
+      } while (angles > 0);
+    }  /* if */
+    if (curr_token != tok_colon_colon) break;
+  }  /* for */
+  result = curr_token == tok_lparen || curr_token == tok_lbrace;
+  rescan_cached_tokens(&cache);
+  return result;
+}  /* is_typename_expression_next */
+
+
 static an_expr_node_ptr scan_type_requirement(void)
 /*
 Scan a requirement of the form
@@ -43735,7 +43795,9 @@ Record the representation or the requires-expression in *result.
       for (;;) {
         switch (curr_token) {
           case tok_typename:
-            *p_last_req = scan_type_requirement();
+            *p_last_req = is_typename_expression_next()
+                                                ? scan_simple_requirement()
+                                                : scan_type_requirement();
             break;
           case tok_lbrace:
             *p_last_req = scan_compound_requirement();
