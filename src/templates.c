@@ -17977,6 +17977,7 @@ parameters.
     a_boolean				any_more;
     a_param_type_ptr			first_element = NULL;
     a_boolean				err = FALSE;
+    a_boolean				preserve_pack = FALSE;
 
     if ((options & CTWS_ADJUST_COORDINATES) != 0) {
       any_more = TRUE;
@@ -17992,6 +17993,13 @@ parameters.
     /* Check if an error occurred (such as mismatched parameter pack
        lengths). */
     if (err) subst_fail(*copy_error);
+    if (!any_more && !err && ctws_state->unexpanded_pack &&
+        (options & CTWS_MAY_BE_RESCANNED) != 0 &&
+        (options & CTWS_PRESERVE_DEDUCED_PACKS) == 0) {
+      /* Preserve any unexpanded packs; just substitute in the pattern. */
+      preserve_pack = TRUE;
+      any_more = TRUE;
+    }  /* if */
     /* Loop through the pack elements. */
     while (any_more) {
       a_type_ptr ptype = param_type_restoring_orig_templ_array(ptp);
@@ -18034,6 +18042,7 @@ parameters.
           is_pack = FALSE;
         }  /* if */
       }  /* if */
+      if (preserve_pack) is_pack = TRUE;
       declared_type = tp;
       if (tp != ptype) {
         /* The type is not the one originally pointed to.  Adjust
@@ -18142,7 +18151,7 @@ parameters.
       }  /* if */
       if (first_element == NULL) first_element = new_ptp;
       prev_ptp = new_ptp;
-      if ((options & CTWS_ADJUST_COORDINATES) != 0) {
+      if ((options & CTWS_ADJUST_COORDINATES) != 0 || preserve_pack) {
         any_more = FALSE;
       } else { 
         (void)end_potential_pack_expansion_context(
@@ -19154,7 +19163,11 @@ done_with_routine:
       case tk_struct:
       case tk_union:
         cssp = symbol_supplement_for_class(type);
-        if (!type->variant.class_struct_union.is_nonreal_class &&
+        if (type == ctws_state->old_this_class) {
+          /* In deduction guide substitution, the class itself is replaced
+             with the version provided by the caller. */
+          new_type = ctws_state->new_this_class;
+        } else if (!type->variant.class_struct_union.is_nonreal_class &&
             /*lint -e(506)*/!is_cli_open_constructed_instance(type)) {
           /* Reuse the current type. */
           new_type = type;
@@ -45331,11 +45344,16 @@ substitution may not be completed.
 
   if (levels != 0) {
     init_ctws_state(&ctws_state);
-    for (size_t i = levels; i > 0 && !*copy_error; --i) {
-      a_subst_pairs_descr const  *spd = &subst_pairs[i - 1];
+    /* The last pair is for the parameters of the template itself, which are
+       replaced by new parameters.  The others give enclosing classes their
+       arguments: no coordinates are adjusted, and packs are expanded. */
+    for (size_t i = 0; i < levels && !*copy_error; ++i) {
+      a_subst_pairs_descr const  *spd = &subst_pairs[i];
+      a_ctws_options_set         level_options = options;
+      if (i + 1 < levels) level_options &= ~CTWS_ADJUST_COORDINATES;
       substitute_template_param_list(template_sym, list_to_subst,
                                      spd->params, spd->args,
-                                     options, copy_error, &ctws_state);
+                                     level_options, copy_error, &ctws_state);
       if (*copy_error) break;
     }  /* for */
   }  /* if */
@@ -45445,6 +45463,59 @@ of the operands is NULL, return the other operand.
 }  /* make_constraint_conjunction */
 
 
+static a_type_ptr type_with_enclosing_args(
+                                    a_type_ptr                 type,
+                                    a_subst_pairs_array const  &enclosing,
+                                    a_type_ptr                 proto_type,
+                                    a_source_position          *pos,
+                                    a_boolean                  *copy_error)
+/*
+Return function type type with the arguments of enclosing classes, given by
+enclosing, substituted in it.  Set *copy_error to TRUE if a substitution error
+occurs.  proto_type, the prototype instantiation of the nested class, is left
+as it is.
+*/
+{
+  for (size_t i = 0; i < enclosing.length() && !*copy_error; ++i) {
+    a_ctws_state  ctws_state;
+    init_ctws_state(&ctws_state);
+    ctws_state.old_this_class = ctws_state.new_this_class = proto_type;
+    type = copy_type_with_substitution(type, enclosing[i].args,
+                                       enclosing[i].params, pos,
+                                       CTWS_MAY_BE_RESCANNED,
+                                       copy_error, &ctws_state);
+  }  /* for */
+  if (enclosing.length() != 0 && !*copy_error) {
+    /* The copies do not tell which types are for deduction. */
+    set_parameter_list_template_param_flags(type);
+  }  /* if */
+  return type;
+}  /* type_with_enclosing_args */
+
+
+static an_expr_node_ptr constraint_with_enclosing_args(
+                                    an_expr_node_ptr           constraint,
+                                    a_subst_pairs_array const  &enclosing,
+                                    a_type_ptr                 proto_type,
+                                    a_boolean                  *copy_error)
+/*
+Like type_with_enclosing_args, for a constraint.
+*/
+{
+  for (size_t i = 0; i < enclosing.length() && !*copy_error; ++i) {
+    a_ctws_state  ctws_state;
+    init_ctws_state(&ctws_state);
+    ctws_state.old_this_class = ctws_state.new_this_class = proto_type;
+    constraint = copy_expr_with_substitutions(constraint, enclosing[i].args,
+                                              enclosing[i].params,
+                                              (CTWS_MAY_BE_RESCANNED |
+                                               CTWS_NON_CONSTANT_EXPR),
+                                              copy_error, &ctws_state);
+  }  /* for */
+  return constraint;
+}  /* constraint_with_enclosing_args */
+
+
 static a_symbol_ptr make_template_implicit_deduction_guide(
 			a_symbol_ptr				ct_sym,
 			a_type_ptr				proto_type,
@@ -45496,8 +45567,15 @@ identical).
   a_source_position			template_requires_pos =
 							  null_source_position;
   a_template_decl_ptr			orig_template_decl = NULL;
+  a_subst_pairs_array			enclosing(1);
 
   ct_tssp = ct_sym->variant.template_info;
+  if (ct_sym != orig_ct_sym) {
+    /* For a nested class template, the arguments of the enclosing classes are
+       substituted first. */
+    check_assertion(orig_ct_sym->is_class_member);
+    get_all_class_subst_pairs(sym_parent_class(orig_ct_sym), &enclosing);
+  }  /* if */
   if (symbol_is(ctor_sym, sk_member_function)) {
     ctor_is_template = FALSE;
     ctor_tssp = NULL;
@@ -45578,6 +45656,15 @@ identical).
        in the new parameter list. */
     ctor_templ_args = create_prototype_arg_list(ct_sym, ctor_templ_params,
                                                 /*add_pack_descr=*/TRUE);
+    for (size_t i = 0; i < enclosing.length(); ++i) {
+      a_ctws_state  encl_state;
+      init_ctws_state(&encl_state);
+      substitute_template_param_list(ctor_sym, ctor_templ_params,
+                                     enclosing[i].params, enclosing[i].args,
+                                     CTWS_MAY_BE_RESCANNED,
+                                     &copy_error, &encl_state);
+      if (copy_error) goto done;
+    }  /* for */
     ctws_state.new_templ_params = templ_param_list;
     /* Repeat the substitution, this time replacing any template parameters
        of the constructor template. */
@@ -45609,8 +45696,13 @@ identical).
   ctws_state.old_this_class = proto_type;
   ctws_state.new_this_class = return_type;
   if (class_template_rcp != NULL && class_template_rcp->constraint != NULL) {
-    class_template_constraint = copy_expr_with_substitutions(
+    class_template_constraint = constraint_with_enclosing_args(
                                                 class_template_rcp->constraint,
+                                                enclosing, proto_type,
+                                                &copy_error);
+    if (copy_error) goto done;
+    class_template_constraint = copy_expr_with_substitutions(
+                                                class_template_constraint,
                                                 class_templ_args,
                                                 orig_class_templ_params,
                                                 (CTWS_ADJUST_COORDINATES |
@@ -45621,8 +45713,13 @@ identical).
     template_requires_pos = class_template_rcp->requires_pos;
   }  /* if */
   if (ctor_template_rcp != NULL && ctor_template_rcp->constraint != NULL) {
-    ctor_template_constraint = copy_expr_with_substitutions(
+    ctor_template_constraint = constraint_with_enclosing_args(
                                                  ctor_template_rcp->constraint,
+                                                 enclosing, proto_type,
+                                                &copy_error);
+    if (copy_error) goto done;
+    ctor_template_constraint = copy_expr_with_substitutions(
+                                                 ctor_template_constraint,
                                                  class_templ_args,
                                                  orig_class_templ_params,
                                                  (CTWS_ADJUST_COORDINATES |
@@ -45634,8 +45731,11 @@ identical).
       template_requires_pos = ctor_template_rcp->requires_pos;
     }  /* if */
   }  /* if */
+  rout_type = type_with_enclosing_args(ctor_rout->type, enclosing,
+                                       proto_type, &ct_sym->decl_position, &copy_error);
+  if (copy_error) goto done;
   rout_type = copy_type_with_substitution(
-                                  ctor_rout->type,
+                                  rout_type,
                                   class_templ_args,
                                   orig_class_templ_params,
                                   &ct_sym->decl_position,
@@ -45646,8 +45746,12 @@ identical).
   if (copy_error) goto done;
   ctor_rcp = ctor_rout->trailing_requires_clause;
   if (ctor_rcp != NULL && ctor_rcp->constraint != NULL) {
+    trailing_constraint = constraint_with_enclosing_args(
+                                            ctor_rcp->constraint, enclosing,
+                                            proto_type, &copy_error);
+    if (copy_error) goto done;
     trailing_constraint = copy_expr_with_substitutions(
-                                            ctor_rcp->constraint,
+                                            trailing_constraint,
                                             class_templ_args,
                                             orig_class_templ_params,
                                             (CTWS_ADJUST_COORDINATES |
