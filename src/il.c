@@ -20583,6 +20583,8 @@ TRUE.
 
 extern void sync_local_scopes(void);  /* In scope_stk.c */
 
+a_boolean lambda_rescan_is_known;	/* The template arguments of the scan
+					   are not dependent. */
 an_expr_stack_entry_ptr lambda_rescan;  /* That of the scan */
 
 static a_boolean requires_in_expansion(
@@ -21009,7 +21011,21 @@ copy_template_param_expr for the parameter descriptions.
     lambda_rescan = expr_stack;
     a_subst_pairs_array const *saved_levels = scan_levels;
     scan_levels = &rescan_levels;
+    extern a_boolean known_args_are_dependent(a_template_arg_ptr list);
+    a_boolean saved_known = lambda_rescan_is_known;
+    lambda_rescan_is_known = TRUE;
+    for (size_t i = 0; i < rescan_levels.length(); ++i) {
+      /* (The levels have a copy of the list, of which an argument may be in
+         the making.) */
+      if (known_args_are_dependent(rescan_levels[i].params ==
+                                                        template_param_list ?
+                                   template_arg_list :
+                                   rescan_levels[i].args)) {
+        lambda_rescan_is_known = FALSE;
+      }  /* if */
+    }  /* for */
     scan_lambda_expression(&result_operand);
+    lambda_rescan_is_known = saved_known;
     lambda_rescan = saved_rescan;
     scan_levels = saved_levels;
     a_boolean rescan_failed = expr_stack->any_suppressed_error;
@@ -35085,6 +35101,7 @@ of the front end.
   a_subst_frame::top = NULL;
   a_constraint_element::next = NULL;
   lambda_rescan = NULL;
+  lambda_rescan_is_known = FALSE;
   last_routine_scope_variable_found = NULL;
 #if DEBUG
   num_shareable_constants                = 0;
