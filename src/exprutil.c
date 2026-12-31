@@ -27452,9 +27452,11 @@ static a_type_ptr check_requirement_expr(
 Perform the substitutions indicated by subst_pairs and ctws_state on req_expr. 
 If that substitution is invalid, return NULL.  Otherwise, return the type of
 the substituted expression or, if constrained is TRUE, the type produced by
-decltype((E)) where E is the substituted expression.  Set *p_is_noexcept to
-TRUE, unless the substitution was successful and the resulting expression is
-potentially throwing.
+decltype((E)) where E is the substituted expression.  If p_is_noexcept is not
+NULL, set *p_is_noexcept to TRUE, unless the substitution was successful and
+the resulting expression is potentially throwing.  (Only a compound-requirement
+with "noexcept" needs that: to know it, exception specifications have to be
+completed, for which default member initializers are instantiated.)
 */
 {
   a_type_ptr        result = NULL;
@@ -27468,7 +27470,7 @@ potentially throwing.
     result = NULL;
   } else if (expr != NULL) {
     result = expr->type;
-    if (expr_might_throw(expr)) {
+    if (p_is_noexcept != NULL && expr_might_throw(expr)) {
       is_noexcept = FALSE;
     }  /* if */
     if (constrained) {
@@ -27488,7 +27490,7 @@ potentially throwing.
     reclaim_fs_nodes_of_expr_tree(expr);
   }  /* if */
   release_local_constant(&cp);
-  *p_is_noexcept = is_noexcept;
+  if (p_is_noexcept != NULL) *p_is_noexcept = is_noexcept;
   return result;
 }  /* check_requirement_expr */
 
@@ -27638,14 +27640,16 @@ subst_pairs is successful.  ctws_state is a substitution state block pointer
           { an_expr_node_ptr  req_expr =
                                 req->variant.compound_req.expr_and_constraint,
                               req_constr = req_expr->next;
-            a_boolean         is_noexcept, constrained = req_constr != NULL;
+            a_boolean         is_noexcept = TRUE,
+                              constrained = req_constr != NULL;
             a_type_ptr        expr_type;
             expr_type = check_requirement_expr(req_expr, subst_pairs,
                                                ctws_state, constrained,
-                                               &is_noexcept);
+                                        req->variant.compound_req.is_noexcept ?
+                                          &is_noexcept : (a_boolean *)NULL);
             if (expr_type == NULL) {
               result = FALSE;
-            } else if (req->variant.compound_req.is_noexcept && !is_noexcept) {
+            } else if (!is_noexcept) {
               result = FALSE;
             } else {
               /* Check the type constraint. */
@@ -27725,9 +27729,9 @@ subst_pairs is successful.  ctws_state is a substitution state block pointer
           break;
         default:
           if (subst_pairs.length() != 0) {
-            a_boolean  is_noexcept;
             if (check_requirement_expr(req, subst_pairs, ctws_state,
-                                /*constrained=*/FALSE, &is_noexcept) == NULL) {
+                                       /*constrained=*/FALSE,
+                                       /*p_is_noexcept=*/NULL) == NULL) {
               result = FALSE;
             }  /* if */
           }
