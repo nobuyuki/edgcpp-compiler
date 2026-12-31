@@ -23792,6 +23792,11 @@ record that fact in *gsfd.
     a_symbol_ptr   default_ctor = cssp->trivial_default_constructor;
     a_routine_ptr  default_ctor_rp = default_ctor->variant.routine.ptr;
     if (default_ctor_rp->is_deleted) {
+      if (class_state->default_ctor_is_nontrivial) {
+        cssp->trivial_default_constructor = NULL;
+        cssp->has_nontrivial_default_constructor = TRUE;
+        default_ctor_rp->is_trivial_default_constructor = FALSE;
+      }  /* if */
       goto done;
     }  /* if */
     check_assertion(default_ctor_rp->is_defaulted);
