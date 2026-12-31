@@ -25365,6 +25365,14 @@ templates from that base template.
                                     (a_source_position*)NULL, es_none)) {
       continue;
     }  /* if */
+    /* So do templates that differ in the requires-clause of the head. */
+    if (!equiv_requires_clauses(
+             dtssp->il_template_entry->template_decl
+                  ->constraint.requires_clause,
+             btssp->il_template_entry->template_decl
+                  ->constraint.requires_clause)) {
+      continue;
+    }  /* if */
     drp = dtssp->variant.function.routine;
     if (!drp->compiler_generated &&
         f_types_are_compatible(drp->type, new_tp,
