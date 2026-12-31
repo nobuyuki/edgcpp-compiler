@@ -6748,6 +6748,34 @@ by cap.  Access through "this" is reported as a missing constant value of
 }  /* unknown_object_access_error */
 
 
+static a_variable_ptr constant_variable_captured_by(a_field_ptr  field)
+/*
+If field is that of a closure class for the capture of a variable (not a
+reference) usable in constant expressions, return that variable; otherwise
+return NULL.
+*/
+{
+  a_variable_ptr  result = NULL;
+  a_lambda_ptr    lambda = get_lambda_for_closure_class(parent_class_of(field));
+
+  if (lambda != NULL) {
+    a_lambda_capture_ptr  lcp = lambda->capture_list;
+    while (lcp != NULL && lcp->closure_field != field) lcp = lcp->next;
+    if (lcp != NULL && !lcp->is_init_capture &&
+        !lcp->is_indirect_init_capture && !lcp->is_param_ref_capture) {
+      a_variable_ptr  vp = lcp->captured.variable;
+      if (vp != NULL && !vp->is_this_parameter &&
+          (vp->is_constexpr || vp->constant_valued) &&
+          !is_any_reference_type(vp->type) &&
+          !is_volatile_qualified_type(vp->type)) {
+        result = vp;
+      }  /* if */
+    }  /* if */
+  }  /* if */
+  return result;
+}  /* constant_variable_captured_by */
+
+
 static a_boolean unknown_object_is_mapped(an_interpreter_state  *ips,
                                           a_constant_ptr        con)
 /*
@@ -32139,6 +32167,24 @@ the value representation of the integer value.
                 mark_complete_object_initialized(opnd1_value);
                 clear_address(&result_addr, opnd1_value);
                 result_addr.alloc_seq_number = ips->storage_stack.alloc_seq();
+              }  /* if */
+              if (gpp_mode && is_unknown_object_address(&result_addr) &&
+                  !(is_reference_type(field->type) &&
+                    (expr->is_lvalue || expr->is_xvalue))) {
+                /* The closure of the lambda being compiled.  GCC and Clang
+                   take a constant variable captured for the variable. */
+                a_variable_ptr  vp = constant_variable_captured_by(field);
+                if (vp != NULL) {
+                  an_expr_node_ptr  var_node =
+                        expr->is_lvalue || expr->is_xvalue ||
+                                              is_reference_type(field->type) ?
+                                   var_lvalue_expr(vp) : var_rvalue_expr(vp);
+                  if (!do_constexpr_expression(ips, var_node, result_storage,
+                                               complete_object)) {
+                    do_constexpr_fail(result);
+                  }  /* if */
+                  break;
+                }  /* if */
               }  /* if */
               if (is_runtime_data_address(&result_addr)) {
                 /* Attempt to compute a new offset for a run-time address
