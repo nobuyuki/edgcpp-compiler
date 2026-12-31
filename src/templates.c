@@ -3825,6 +3825,7 @@ CFT_ENTIRE_TYPE flag is FALSE.
   a_boolean				is_conversion_operator;
   a_boolean				entire_type;
   a_boolean				is_templ_templ_param_check;
+  a_boolean				reference_mismatch = FALSE;
 
   templ_sym1 = fundamental_symbol_of(templ_sym1);
   templ_sym2 = fundamental_symbol_of(templ_sym2);
@@ -3870,6 +3871,7 @@ CFT_ENTIRE_TYPE flag is FALSE.
     /* For normal functions, the processing is done for each parameter, but
        not for the return type. */
     a_param_type_ptr  reversed_ptp1 = NULL, reversed_ptp2 = NULL;
+    a_boolean         no_invented_param;
     ptp1 = rtsp1->param_type_list;
     ptp2 = rtsp2->param_type_list;
     if (!entire_type) {
@@ -3881,6 +3883,8 @@ CFT_ENTIRE_TYPE flag is FALSE.
                                                   tssp2, &ptp1, &ptp2,
                                                   cft_flags);
     }  /* if */
+    no_invented_param = ptp1 == rtsp1->param_type_list &&
+                        ptp2 == rtsp2->param_type_list;
     if ((cft_flags & CFT_REVERSE_PARAMS_1) != 0) {
       /* templ_sym1 is a C++20 comparison that is considered with reversed
          parameters for overload resolution purposes, and thus partial
@@ -3911,6 +3915,11 @@ CFT_ENTIRE_TYPE flag is FALSE.
                                     entire_type,
                                     is_templ_templ_param_check,
                                     &match1, &match2, param_count);
+      if (no_invented_param &&
+          is_any_reference_type(ptp1->type) !=
+                                          is_any_reference_type(ptp2->type)) {
+        reference_mismatch = TRUE;
+      }  /* if */
       if (!match1 && !match2) {
         /* Stop when a mismatch is found. */
         break;
@@ -3996,6 +4005,12 @@ CFT_ENTIRE_TYPE flag is FALSE.
         result = 0;
       }  /* if */
     }  /* if */
+  } else if (result == 0 && reference_mismatch && !microsoft_mode) {
+    /* Deduction ignores references, but templates whose function parameters
+       are not of equivalent types are ambiguous whatever their constraints
+       (N4950 [temp.func.order]/6), e.g., one with a parameter T and one with
+       T&&.  (A user-declared deduction guide is then preferred to that of a
+       constructor of a constrained class template.) */
   } else if (result == 0 && ((match1 && match2) || microsoft_mode)) {
     /* If neither function template is more specialized than the other and
        deduction succeeded both ways, select the more constrained template
